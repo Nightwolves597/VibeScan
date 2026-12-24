@@ -1,0 +1,35 @@
+{
+  "routes": [
+    {"framework": "flask", "methods": ["GET"], "path": "/admin/users", "file": "guarded/admin.py", "line": 13, "auth": "heuristic", "rate_limit": "global", "classes": ["admin", "data"]},
+    {"framework": "flask", "methods": ["DELETE"], "path": "/admin/users/:user_id", "file": "guarded/admin.py", "line": 18, "auth": "heuristic", "rate_limit": "global", "classes": ["admin", "data"]},
+    {"framework": "flask", "methods": ["POST"], "path": "/login", "file": "guarded/app.py", "line": 22, "auth": "none", "rate_limit": "route", "classes": ["login"]},
+    {"framework": "flask", "methods": ["POST"], "path": "/password-reset", "file": "guarded/app.py", "line": 32, "auth": "none", "rate_limit": "route", "classes": ["reset"]},
+    {"framework": "flask", "methods": ["POST"], "path": "/verify-otp", "file": "guarded/app.py", "line": 38, "auth": "explicit", "rate_limit": "route", "classes": ["otp"]},
+    {"framework": "flask", "methods": ["POST"], "path": "/notes", "file": "guarded/app.py", "line": 45, "auth": "explicit", "rate_limit": "global", "classes": []},
+    {"framework": "flask", "methods": ["DELETE"], "path": "/api/orders", "file": "guarded/app.py", "line": 51, "auth": "explicit", "rate_limit": "global", "classes": ["data"]},
+    {"framework": "flask", "methods": ["GET"], "path": "/health", "file": "guarded/app.py", "line": 57, "auth": "none", "rate_limit": "exempt", "classes": ["public"]},
+    {"framework": "flask", "methods": ["POST"], "path": "/login", "file": "open/app.py", "line": 10, "auth": "none", "rate_limit": "none", "classes": ["login"]},
+    {"framework": "flask", "methods": ["POST"], "path": "/password-reset", "file": "open/app.py", "line": 19, "auth": "none", "rate_limit": "none", "classes": ["reset"]},
+    {"framework": "flask", "methods": ["POST"], "path": "/verify-otp", "file": "open/app.py", "line": 25, "auth": "none", "rate_limit": "none", "classes": ["otp"]},
+    {"framework": "flask", "methods": ["POST"], "path": "/notes", "file": "open/app.py", "line": 31, "auth": "none", "rate_limit": "none", "classes": []},
+    {"framework": "flask", "methods": ["GET"], "path": "/admin/users", "file": "open/app.py", "line": 37, "auth": "none", "rate_limit": "none", "classes": ["admin", "data"]}
+  ],
+  "findings": [
+    {"rule_id": "vibescan.mfa.password_login_without_mfa", "file": "guarded/app.py", "line": 22, "severity": "high", "confidence": "medium"},
+    {"rule_id": "vibescan.session.cookie_insecure_config", "file": "open/app.py", "line": 5, "severity": "medium", "confidence": "high"},
+    {"rule_id": "vibescan.mfa.password_login_without_mfa", "file": "open/app.py", "line": 10, "severity": "high", "confidence": "medium"},
+    {"rule_id": "vibescan.rate_limit.login_unlimited", "file": "open/app.py", "line": 10, "severity": "high", "confidence": "high"},
+    {"rule_id": "vibescan.rate_limit.reset_unlimited", "file": "open/app.py", "line": 19, "severity": "high", "confidence": "high"},
+    {"rule_id": "vibescan.rate_limit.otp_unlimited", "file": "open/app.py", "line": 25, "severity": "high", "confidence": "high"},
+    {"rule_id": "vibescan.api_auth.mutating_route_unauthenticated", "file": "open/app.py", "line": 31, "severity": "high", "confidence": "medium"},
+    {"rule_id": "vibescan.api_auth.admin_route_unauthenticated", "file": "open/app.py", "line": 37, "severity": "high", "confidence": "medium"},
+    {"rule_id": "vibescan.exposure.bind_all_interfaces", "file": "open/app.py", "line": 43, "severity": "medium", "confidence": "high"},
+    {"rule_id": "vibescan.exposure.debug_mode", "file": "open/app.py", "line": 43, "severity": "high", "confidence": "high"}
+  ],
+  "must_not": [
+    {"rule_id_prefix": "vibescan.api_auth.", "file_prefix": "guarded/"},
+    {"rule_id_prefix": "vibescan.rate_limit.", "file_prefix": "guarded/"}
+  ],
+  "status": "ran",
+  "unsupported": []
+}

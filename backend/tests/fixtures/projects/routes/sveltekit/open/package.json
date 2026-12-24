@@ -1,0 +1,11 @@
+{
+  "name": "sveltekit-open-fixture",
+  "private": true,
+  "type": "module",
+  "description": "SvelteKit app written for VibeScan's golden fixtures. Never run it.",
+  "devDependencies": {
+    "@sveltejs/adapter-node": "5.2.12",
+    "@sveltejs/kit": "2.16.1",
+    "svelte": "5.19.2"
+  }
+}

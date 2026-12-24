@@ -1,0 +1,486 @@
+name: CI
+
+on:
+  # Pushes to the two long-lived feature branches, to the design-pass lanes and
+  # their task branches (the feat/design-pass-** glob), to the M3, M5 and M6
+  # lanes and their task branches (the feat/m3-**, feat/m5-** and feat/m6-**
+  # globs) and to the M3/M5/M6 foundation branch and its task branches (the
+  # plan/m3-m5-m6** glob) exist so that the frontend job produces the web-build
+  # and pubspec-lock artifacts for them (the agents download those from push
+  # runs). Task-branch pushes (a "-lane-" infix, feat/m5-lane-M5-F02) run
+  # format, analyze and test only, with no web build; a non-main push that
+  # changes nothing under frontend/ or .github/workflows/ skips the Flutter
+  # steps. Every other job runs on main pushes, pull requests and manual
+  # dispatches only (see the `if:` on each); a dispatch's `scope` picks the jobs.
+  push:
+    branches: [main, feat/frontend, feat/m0-m1-foundation, feat/design-pass-**, feat/m3-**, feat/m5-**, feat/m6-**, plan/m3-m5-m6**]
+    # Docs-only changes never need a build: a push or PR whose every changed
+    # file matches one of these skips the whole workflow (no job is created,
+    # so nothing is billed). A change that mixes docs with code still runs.
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "LICENSE"
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "LICENSE"
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "Jobs to run: full, backend (both OSes) or frontend"
+        type: choice
+        options: [full, backend, frontend]
+        default: full
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SEMGREP_SEND_METRICS: "off"
+  SEMGREP_ENABLE_VERSION_CHECK: "0"
+  PYTHONUTF8: "1"
+
+jobs:
+  backend:
+    name: backend (${{ matrix.os }})
+    if: (github.event_name != 'push' || github.ref == 'refs/heads/main') && inputs.scope != 'frontend'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25  # normal: backend win ~7 min, ubuntu ~3; a hang must fail fast, not run to the 6 h default
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --extra semgrep
+      - run: uv run ruff check .
+      - name: allow unprivileged user namespaces (egress test)
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: uv run pytest -q
+      - run: uv run ruff check ../scripts
+
+  frontend:
+    name: frontend
+    if: inputs.scope != 'backend'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20  # normal ~6 min (pub get + build web)
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: detect the Flutter project
+        id: flutter
+        working-directory: .
+        # On a non-main push the Flutter steps run only when the push changes
+        # frontend/ or .github/workflows/. A new branch (an empty or all-zero
+        # `before`) is compared with its merge-base with origin/plan/m3-m5-m6
+        # (R93); no merge-base, or an unknown base commit, counts as changed.
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          present=false
+          if [ -f frontend/pubspec.yaml ]; then
+            present=true
+            BASE="$BEFORE"
+            if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+              BASE="$(git merge-base origin/plan/m3-m5-m6 "$GITHUB_SHA" 2>/dev/null || true)"
+            fi
+            if [ "$EVENT" = "push" ] && [ "$GITHUB_REF" != "refs/heads/main" ] \
+               && [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null \
+               && git diff --quiet "$BASE" "$GITHUB_SHA" -- frontend .github/workflows; then
+              present=false
+              echo "This push changes nothing under frontend/ or .github/workflows/; Flutter steps skipped."
+            fi
+          else
+            echo "frontend/pubspec.yaml is absent on this branch; the frontend checks are skipped."
+          fi
+          echo "present=$present" >> "$GITHUB_OUTPUT"
+
+      - uses: subosito/flutter-action@v2
+        if: steps.flutter.outputs.present == 'true'
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        if: steps.flutter.outputs.present == 'true'
+        run: flutter --version
+
+      - name: Resolve dependencies
+        if: steps.flutter.outputs.present == 'true'
+        run: flutter pub get
+
+      - name: Upload pubspec.lock
+        if: steps.flutter.outputs.present == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: pubspec-lock
+          path: frontend/pubspec.lock
+
+      - name: Check formatting
+        if: steps.flutter.outputs.present == 'true'
+        # On failure, show what the formatter would change (the plain check
+        # only names the files).
+        run: |
+          dart format --output=none --set-exit-if-changed lib test || {
+            dart format lib test > /dev/null
+            git --no-pager diff -- lib test
+            exit 1
+          }
+
+      - name: Analyze
+        if: steps.flutter.outputs.present == 'true'
+        run: flutter analyze
+
+      - name: Test
+        if: steps.flutter.outputs.present == 'true'
+        run: flutter test --reporter expanded
+
+      - name: Check the build stamp
+        if: steps.flutter.outputs.present == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+        working-directory: .
+        run: python3 -I scripts/check_build_stamp.py
+
+      - name: Build web
+        # Task-branch pushes (feat/m5-lane-M5-F02) skip it; lane branches keep it.
+        if: steps.flutter.outputs.present == 'true' && !(github.event_name == 'push' && contains(github.ref_name, '-lane-'))
+        run: flutter build web --release --csp --no-web-resources-cdn
+
+      - name: Committed bundle equals the build
+        if: steps.flutter.outputs.present == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+        # .last_build_id is the Flutter tool's own marker in build/web, not part
+        # of the bundle (hidden files are never committed or uploaded).
+        run: diff -r build/web ../backend/static/web -x .build-stamp -x .last_build_id
+
+      - name: Upload web build
+        # Also after a failed bundle diff, so the fresh build can be inspected.
+        if: ${{ !cancelled() && hashFiles('frontend/build/web/index.html') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-build
+          path: frontend/build/web
+          retention-days: 7
+
+  scripts:
+    name: scripts (${{ matrix.os }})
+    if: (github.event_name != 'push' || github.ref == 'refs/heads/main') && (inputs.scope == '' || inputs.scope == 'full')
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10  # normal ~1 min
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: bash syntax check and setup dry run
+        if: runner.os == 'Linux'
+        run: |
+          bash -n setup.sh run.sh
+          bash setup.sh --dry-run
+
+      - name: run.sh dry run against a fake completed setup
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p backend/.venv/bin data
+          printf '{"bandit": {"available": true}}\n' > data/capabilities.json
+          printf '#!/bin/sh\nexit 0\n' > backend/.venv/bin/python
+          chmod +x backend/.venv/bin/python
+          printf '{"uv_lock_sha256": "%s"}\n' "$(sha256sum backend/uv.lock | cut -d' ' -f1)" > .setup-done
+          bash run.sh --dry-run
+
+      - name: tokenize the PowerShell scripts with Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion
+          foreach ($f in @('setup.ps1', 'run.ps1', 'scripts/windows/vibescan-common.ps1', '.github/ci/run-check.ps1', '.github/ci/send-ctrl-c.ps1', '.github/ci/check-start-in-job.ps1', '.github/ci/build-fake-ollama-exe.ps1')) {
+            $errs = $null
+            [void][System.Management.Automation.PSParser]::Tokenize((Get-Content -Raw -LiteralPath $f), [ref]$errs)
+            if ($errs.Count -gt 0) { $errs | ForEach-Object { Write-Host ("{0}:{1}: {2}" -f $f, $_.Token.StartLine, $_.Message) }; exit 1 }
+          }
+
+      - name: setup.ps1 dry run
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -DryRun
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: run.ps1 dry run against a fake completed setup
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path backend\.venv\Scripts, data | Out-Null
+          [System.IO.File]::WriteAllText((Join-Path $PWD 'data\capabilities.json'), '{"bandit": {"available": true}}', (New-Object System.Text.UTF8Encoding $false))
+          New-Item -ItemType File -Force -Path backend\.venv\Scripts\python.exe | Out-Null
+          $hash = (Get-FileHash -LiteralPath backend\uv.lock -Algorithm SHA256).Hash.ToLowerInvariant()
+          [System.IO.File]::WriteAllText((Join-Path $PWD '.setup-done'), ('{"uv_lock_sha256": "' + $hash + '"}'), (New-Object System.Text.UTF8Encoding $false))
+          powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1 -DryRun
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  setup-windows:
+    name: setup and run (windows-latest)
+    if: (github.event_name != 'push' || github.ref == 'refs/heads/main') && (inputs.scope == '' || inputs.scope == 'full')
+    runs-on: windows-latest
+    timeout-minutes: 20  # normal ~3 min
+    env:
+      VIBESCAN_NO_PAUSE: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: copy the checkout to a path that contains a space
+        shell: powershell
+        run: |
+          $dest = Join-Path $env:USERPROFILE 'vs test\vibescan'
+          New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
+          Copy-Item -Recurse -Force -LiteralPath $env:GITHUB_WORKSPACE -Destination $dest
+          "VS_ROOT=$dest" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+          Write-Host "copied to $dest"
+
+      - name: start a fake Ollama on 127.0.0.1:11434 (setup and run must reuse it)
+        shell: powershell
+        run: |
+          $fake = Start-Process -FilePath python -ArgumentList '.github\ci\fake_ollama.py' -PassThru -WindowStyle Hidden
+          "FAKE_OLLAMA_PID=$($fake.Id)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+          for ($i = 0; $i -lt 30; $i++) {
+            try { $null = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2; Write-Host 'fake Ollama is up'; exit 0 } catch { Start-Sleep -Seconds 1 }
+          }
+          Write-Host 'the fake Ollama did not answer'
+          exit 1
+
+      - name: setup.cmd -SkipModel, non-interactive, from the path with a space
+        shell: powershell
+        run: |
+          Set-Location -LiteralPath $env:VS_ROOT
+          cmd /d /c "setup.cmd -SkipModel"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: .setup-done and data\capabilities.json exist and say the Ollama was reused
+        shell: powershell
+        run: |
+          Set-Location -LiteralPath $env:VS_ROOT
+          foreach ($f in @('.setup-done', 'data\capabilities.json', 'setup.log')) {
+            if (-not (Test-Path -LiteralPath $f)) { Write-Host "missing $f"; exit 1 }
+          }
+          Get-Content -LiteralPath .setup-done
+          $m = Get-Content -LiteralPath .setup-done -Raw | ConvertFrom-Json
+          if ($m.ollama_reused -ne $true) { Write-Host 'ollama_reused should be true'; exit 1 }
+          if ($m.ollama_models_in_data -ne $false) { Write-Host 'ollama_models_in_data should be false for a reused Ollama'; exit 1 }
+          if ($m.PSObject.Properties['ollama_models_dir']) { Write-Host 'the marker must not hold an absolute models dir'; exit 1 }
+          if ($m.model) { Write-Host 'model should be null with -SkipModel'; exit 1 }
+          if (Test-Path -LiteralPath .tools\ollama) { Write-Host 'a reused Ollama must not be unpacked'; exit 1 }
+
+      - name: setup.cmd again short-circuits
+        shell: powershell
+        run: |
+          Set-Location -LiteralPath $env:VS_ROOT
+          $out = cmd /d /c "setup.cmd -SkipModel" 2>&1 | Out-String
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($out -notlike '*already set up*') { Write-Host 'expected the already-set-up short circuit'; exit 1 }
+
+      - name: setup.cmd runs again when the marker's model is missing from the running Ollama
+        shell: powershell
+        run: |
+          Set-Location -LiteralPath $env:VS_ROOT
+          $m = Get-Content -LiteralPath .setup-done -Raw | ConvertFrom-Json
+          $m.model = 'qwen-ci:1b'
+          [System.IO.File]::WriteAllText((Join-Path $PWD '.setup-done'), ($m | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding $false))
+          # -SkipModel and a missing model: still current.
+          $skip = cmd /d /c "setup.cmd -SkipModel" 2>&1 | Out-String
+          Write-Host $skip
+          if ($LASTEXITCODE -ne 0 -or $skip -notlike '*already set up*') { Write-Host 'expected the short circuit with -SkipModel'; exit 1 }
+          # Without -SkipModel the fake Ollama lacks the model, so setup must not short-circuit. The install guard
+          # stops it at step 2 so the test never downloads anything.
+          $env:VIBESCAN_TEST_FORBID_INSTALL = '1'
+          $out = cmd /d /c "setup.cmd" 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Remove-Item -LiteralPath 'Env:\VIBESCAN_TEST_FORBID_INSTALL'
+          Write-Host $out
+          if ($out -like '*already set up*') { Write-Host 'setup short-circuited although the model is missing'; exit 1 }
+          if ($out -notlike '*the model qwen-ci:1b is not in the Ollama that is running*') { Write-Host 'expected the missing-model note'; exit 1 }
+          if ($out -notlike '*refusing to run step 2*') { Write-Host 'expected setup to go on to step 2 (guarded)'; exit 1 }
+          if ($code -eq 0) { Write-Host 'the guarded setup should have stopped with an error'; exit 1 }
+          if (Test-Path -LiteralPath data\run.lock) { Write-Host 'a stopped setup must release data\run.lock'; exit 1 }
+          exit 0  # without this the step would end with the guarded setup's exit code 1
+
+      - name: run.ps1 starts, answers /api/health, and Ctrl+C leaves nothing behind
+        shell: powershell
+        run: |
+          # The marker names a model the fake Ollama does not have: run.ps1 must warn and carry on.
+          Set-Location -LiteralPath $env:VS_ROOT
+          $m = Get-Content -LiteralPath .setup-done -Raw | ConvertFrom-Json
+          $m.model = 'qwen-ci:1b'
+          [System.IO.File]::WriteAllText((Join-Path $PWD '.setup-done'), ($m | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding $false))
+          & powershell -NoProfile -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\.github\ci\run-check.ps1" -Root $env:VS_ROOT -Mode ctrl-c -ExpectExit 0 -ExpectInLog 'Model qwen-ci:1b is not available in this Ollama - run setup.cmd again'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: run.ps1 killed like a closed window takes uvicorn down with it
+        shell: powershell
+        run: |
+          & powershell -NoProfile -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\.github\ci\run-check.ps1" -Root $env:VS_ROOT -Mode kill
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: a scanner-like grandchild of the interpreter is inside the job and dies with a hard-killed run.ps1
+        shell: powershell
+        run: |
+          # This branch has no scan endpoint to drive a real bandit/semgrep run, so the interpreter starts a sleeper
+          # the way run_hardened() starts a scanner (a venv python.exe child, CREATE_NEW_PROCESS_GROUP).
+          & powershell -NoProfile -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\.github\ci\run-check.ps1" -Root $env:VS_ROOT -Mode kill -Grandchild
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: a lock naming a live process that is not PowerShell is stale (a reused pid), so run.ps1 starts anyway
+        shell: powershell
+        run: |
+          # The fake Ollama is a live python.exe: its pid stands in for a pid Windows gave to another program
+          # after a closed window left run.lock behind.
+          . "$env:VS_ROOT\scripts\windows\vibescan-common.ps1"
+          $p = Get-Process -Id ([int]$env:FAKE_OLLAMA_PID)
+          $new = "pid=$($p.Id) start=$(Get-ProcessStartEpoch $p) kind=run"
+          & powershell -NoProfile -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\.github\ci\run-check.ps1" -Root $env:VS_ROOT -Mode ctrl-c -PreLockText $new -ExpectInLog "stale lock (pid $($p.Id) now belongs to another program (python))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # An old-format lock (just a pid) naming that python is stale too.
+          & powershell -NoProfile -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\.github\ci\run-check.ps1" -Root $env:VS_ROOT -Mode ctrl-c -PreLockText "$($p.Id)" -ExpectInLog "stale lock (pid $($p.Id) now belongs to another program (python))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The fake Ollama must still be alive: reclaiming a lock never touches the process named in it.
+          if (-not (Get-Process -Id $p.Id -ErrorAction SilentlyContinue)) { Write-Host 'the fake Ollama died'; exit 1 }
+
+      - name: a BITS job left by a closed setup window is removed (and nothing else, not even a similar name)
+        shell: powershell
+        run: |
+          . "$env:VS_ROOT\scripts\windows\vibescan-common.ps1"
+          Import-Module BitsTransfer
+          $url = 'http://127.0.0.1:11434/api/version'
+          $ours = Start-BitsTransfer -Source $url -Destination (Join-Path $env:RUNNER_TEMP 'bits-ours.bin') -DisplayName 'VibeScan Ollama' -Asynchronous
+          $old = Start-BitsTransfer -Source $url -Destination (Join-Path $env:RUNNER_TEMP 'bits-old.bin') -DisplayName 'VibeScan: Ollama' -Asynchronous
+          $near = Start-BitsTransfer -Source $url -Destination (Join-Path $env:RUNNER_TEMP 'bits-near.bin') -DisplayName 'VibeScan Ollama 2' -Asynchronous
+          $other = Start-BitsTransfer -Source $url -Destination (Join-Path $env:RUNNER_TEMP 'bits-other.bin') -DisplayName 'Some other tool' -Asynchronous
+          Write-Host ("before: " + ((Get-BitsTransfer | ForEach-Object { $_.DisplayName }) -join ', '))
+          $n = Remove-StaleBitsJobs -DisplayName 'VibeScan Ollama'
+          Write-Host "Remove-StaleBitsJobs removed $n job(s)"
+          $after = @(Get-BitsTransfer | ForEach-Object { $_.DisplayName })
+          Write-Host ("after: " + ($after -join ', '))
+          # tidy up everything the check created before judging it
+          Get-BitsTransfer | Where-Object { @('VibeScan Ollama', 'VibeScan: Ollama', 'VibeScan Ollama 2', 'Some other tool') -contains $_.DisplayName } | Remove-BitsTransfer
+          if ($n -ne 1) { Write-Host 'expected exactly the VibeScan Ollama job to be removed'; exit 1 }
+          if ($after -contains 'VibeScan Ollama') { Write-Host 'the VibeScan Ollama BITS job is still there'; exit 1 }
+          foreach ($keep in @('VibeScan: Ollama', 'VibeScan Ollama 2', 'Some other tool')) {
+            if ($after -notcontains $keep) { Write-Host "the job '$keep' must be left alone"; exit 1 }
+          }
+
+      - name: setup.cmd runs again when the bundled Ollama is not running and its model has no manifest on disk
+        shell: powershell
+        run: |
+          # The bundled .tools\ollama only runs under run.cmd, so when setup runs nothing answers. Stop the fake Ollama
+          # and make the marker claim a bundled model: only the manifest under data\models can tell.
+          Stop-Process -Id ([int]$env:FAKE_OLLAMA_PID) -Force
+          for ($i = 0; $i -lt 20; $i++) {
+            try { $null = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2; Start-Sleep -Milliseconds 500 } catch { break }
+          }
+          try { $null = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2; Write-Host 'the fake Ollama is still answering'; exit 1 } catch { }
+          Set-Location -LiteralPath $env:VS_ROOT
+          $models = Join-Path $env:VS_ROOT 'data\models'
+          if (Test-Path -LiteralPath $models) { Remove-Item -LiteralPath $models -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $models | Out-Null
+          $m = Get-Content -LiteralPath .setup-done -Raw | ConvertFrom-Json
+          $m.model = 'qwen-ci:1b'
+          $m.ollama_reused = $false
+          $m.ollama_models_in_data = $true
+          [System.IO.File]::WriteAllText((Join-Path $PWD '.setup-done'), ($m | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding $false))
+          Get-Content -LiteralPath .setup-done
+
+          # 1. Missing manifest: setup must not short-circuit; the install guard stops it at step 2.
+          $env:VIBESCAN_TEST_FORBID_INSTALL = '1'
+          $out = cmd /d /c "setup.cmd" 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Remove-Item -LiteralPath 'Env:\VIBESCAN_TEST_FORBID_INSTALL'
+          Write-Host $out
+          if ($out -like '*already set up*') { Write-Host 'setup short-circuited although the bundled model has no manifest'; exit 1 }
+          if ($out -notlike '*the model qwen-ci:1b is missing from*no manifest at*library\qwen-ci\1b*') { Write-Host 'expected the missing-manifest note naming the manifest path'; exit 1 }
+          if ($out -notlike '*refusing to run step 2*') { Write-Host 'expected setup to go on to step 2 (guarded)'; exit 1 }
+          if ($code -eq 0) { Write-Host 'the guarded setup should have stopped with an error'; exit 1 }
+          if (Test-Path -LiteralPath data\run.lock) { Write-Host 'a stopped setup must release data\run.lock'; exit 1 }
+
+          # 2. -SkipModel does not look at the model at all: clean, current.
+          $skip = cmd /d /c "setup.cmd -SkipModel" 2>&1 | Out-String
+          $skipCode = $LASTEXITCODE
+          Write-Host $skip
+          if ($skipCode -ne 0 -or $skip -notlike '*already set up*') { Write-Host 'expected a clean short circuit with -SkipModel'; exit 1 }
+
+          # 3. With the manifest on disk the model counts as present.
+          $manifest = Join-Path $models 'manifests\registry.ollama.ai\library\qwen-ci\1b'
+          New-Item -ItemType Directory -Force -Path (Split-Path -Parent $manifest) | Out-Null
+          [System.IO.File]::WriteAllText($manifest, '{}', (New-Object System.Text.UTF8Encoding $false))
+          $ok = cmd /d /c "setup.cmd" 2>&1 | Out-String
+          $okCode = $LASTEXITCODE
+          Write-Host $ok
+          if ($okCode -ne 0 -or $ok -notlike '*already set up*') { Write-Host 'expected the short circuit once the manifest exists'; exit 1 }
+          exit 0
+
+      - name: Start-ProcessInJob with log files, a working directory and an environment variable, all under paths with spaces
+        shell: powershell
+        run: |
+          # The code path that starts the bundled Ollama (CI otherwise always reuses the fake Ollama).
+          & powershell -NoProfile -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\.github\ci\check-start-in-job.ps1" -Root $env:VS_ROOT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: build a stand-in .tools\ollama\ollama.exe that run.ps1 has to start itself (no fake Ollama is running now)
+        shell: powershell
+        run: |
+          # The earlier step stopped the fake Ollama, so nothing answers on 11434. The marker says setup pulled the model
+          # into data\models (ollama_reused false), exactly like a real install.
+          Set-Location -LiteralPath $env:VS_ROOT
+          & "$env:GITHUB_WORKSPACE\.github\ci\build-fake-ollama-exe.ps1" -Root $env:VS_ROOT -Model 'qwen-ci:1b'
+          $m = Get-Content -LiteralPath .setup-done -Raw | ConvertFrom-Json
+          $m.model = 'qwen-ci:1b'
+          $m.ollama_reused = $false
+          $m.ollama_models_in_data = $true
+          [System.IO.File]::WriteAllText((Join-Path $PWD '.setup-done'), ($m | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding $false))
+          Get-Content -LiteralPath .setup-done
+          try { $null = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2; Write-Host 'something still answers on 11434'; exit 1 } catch { }
+          Get-ChildItem -LiteralPath .tools\ollama | ForEach-Object { Write-Host $_.FullName }
+
+      - name: run.ps1 starts the bundled Ollama itself (in the job, with its logs and OLLAMA_MODELS) and Ctrl+C stops it
+        shell: powershell
+        run: |
+          & powershell -NoProfile -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\.github\ci\run-check.ps1" -Root $env:VS_ROOT -Mode ctrl-c -ExpectExit 0 -Ollama
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: a hard-killed run.ps1 takes the bundled Ollama down with it
+        shell: powershell
+        run: |
+          & powershell -NoProfile -ExecutionPolicy Bypass -File "$env:GITHUB_WORKSPACE\.github\ci\run-check.ps1" -Root $env:VS_ROOT -Mode kill -Ollama
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: setup.log and run output on failure
+        if: failure()
+        shell: powershell
+        run: |
+          if (Test-Path -LiteralPath "$env:VS_ROOT\setup.log") { Get-Content -LiteralPath "$env:VS_ROOT\setup.log" -Tail 120 }
+          Get-ChildItem -LiteralPath "$env:VS_ROOT\data\logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.Name)"; Get-Content -LiteralPath $_.FullName -Tail 40 }
+
+      - name: stop the fake Ollama
+        if: always()
+        shell: powershell
+        run: |
+          if ($env:FAKE_OLLAMA_PID) { Stop-Process -Id ([int]$env:FAKE_OLLAMA_PID) -Force -ErrorAction SilentlyContinue }

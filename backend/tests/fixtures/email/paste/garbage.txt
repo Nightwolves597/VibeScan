@@ -1,0 +1,6 @@
+Hello, this is not DNS.
+I copied the wrong window, sorry.
+My website is shop.dev and email stopped working.
+Could you take a look when you have time?
+Thanks a lot for the help.
+<html><body>Not a record</body></html>

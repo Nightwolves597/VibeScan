@@ -1,0 +1,33 @@
+# Python
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+/backend/.env
+
+# Local data, downloaded tools, vendored rules (never committed)
+data/
+.tools/
+backend/rules/vendor/
+.setup-done
+setup.log
+
+# Flutter
+frontend/build/
+frontend/.dart_tool/
+frontend/.flutter-plugins
+frontend/.flutter-plugins-dependencies
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Intentionally vulnerable fixture projects must stay committed in full
+!backend/tests/fixtures/**
+
+# Built installers and logs (installers go to GitHub Releases)
+*.exe
+*.log

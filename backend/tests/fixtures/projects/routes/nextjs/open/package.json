@@ -1,0 +1,9 @@
+{
+  "name": "nextjs-open-fixture",
+  "private": true,
+  "description": "Intentionally vulnerable Next.js app written for VibeScan's golden fixtures. Never run it.",
+  "dependencies": {
+    "next": "15.1.6",
+    "react": "19.0.0"
+  }
+}

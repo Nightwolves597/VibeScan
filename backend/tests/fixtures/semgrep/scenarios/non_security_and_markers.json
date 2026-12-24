@@ -1,0 +1,44 @@
+{
+  "exit": 0,
+  "write": "json",
+  "errors": [],
+  "scanned": [
+    "{src}/app.py"
+  ],
+  "results": [
+    {
+      "check_id": "{prefix}.python.lang.best-practice.use-slots.use-slots",
+      "path": "{src}/app.py",
+      "start": {
+        "line": 1,
+        "col": 1
+      },
+      "end": {
+        "line": 1,
+        "col": 5
+      },
+      "severity": "INFO",
+      "message": "slow",
+      "metadata": {
+        "category": "performance"
+      }
+    },
+    {
+      "check_id": "{prefix}.ajinabraham.njsscan.good.good-pattern",
+      "path": "{src}/app.py",
+      "start": {
+        "line": 2,
+        "col": 1
+      },
+      "end": {
+        "line": 2,
+        "col": 5
+      },
+      "severity": "INFO",
+      "message": "marker",
+      "metadata": {
+        "category": "security"
+      }
+    }
+  ]
+}

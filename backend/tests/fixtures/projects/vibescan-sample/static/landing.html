@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>VibeShop - vibes, delivered</title>
+  <script src="https://code.jquery.com/jquery-1.7.1.js"></script>
+  <script src="http://cdn.vibeshop.invalid/analytics.js"></script>
+</head>
+<body>
+  <h1>VibeShop</h1>
+  <a href="http://vibeshop.invalid/signup">Sign up</a>
+  <form method="post" action="http://vibeshop.invalid/newsletter">
+    <input name="email">
+    <button>Subscribe</button>
+  </form>
+  <img src="/static/uploads/avatar.svg">
+  <script>
+    var ws = new WebSocket("ws://realtime.vibeshop.invalid/feed");
+    document.getElementById('promo').innerHTML = location.hash.slice(1);
+  </script>
+</body>
+</html>

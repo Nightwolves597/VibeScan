@@ -1,0 +1,10 @@
+{
+  "generate": {
+    "count": 2000,
+    "files": 50
+  },
+  "scanned": [],
+  "errors": [],
+  "exit": 0,
+  "write": "json"
+}

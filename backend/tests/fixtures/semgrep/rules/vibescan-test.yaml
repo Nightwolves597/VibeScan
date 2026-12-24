@@ -1,0 +1,29 @@
+# VibeScan's own MIT-licensed test rules. Never copy upstream Semgrep rules into this folder.
+rules:
+  - id: vibescan-test-eval
+    languages: [python]
+    severity: ERROR
+    message: eval() runs arbitrary code
+    pattern: eval(...)
+    metadata:
+      category: security
+      cwe: ["CWE-95: Eval Injection"]
+      license: MIT
+  - id: vibescan-test-sql-fstring
+    languages: [python]
+    severity: ERROR
+    message: SQL built with an f-string
+    pattern: $C.execute(f"...")
+    metadata:
+      category: security
+      cwe: ["CWE-89: SQL Injection"]
+      license: MIT
+  - id: vibescan-test-innerhtml
+    languages: [javascript]
+    severity: WARNING
+    message: innerHTML assignment can inject markup
+    pattern: $E.innerHTML = $X
+    metadata:
+      category: security
+      cwe: ["CWE-79: Cross-site Scripting"]
+      license: MIT

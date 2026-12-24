@@ -1,0 +1,9 @@
+name: deploy
+on:
+  workflow_call:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - run: eval "$(curl -s https://config.vibeshop.invalid/deploy-env)"

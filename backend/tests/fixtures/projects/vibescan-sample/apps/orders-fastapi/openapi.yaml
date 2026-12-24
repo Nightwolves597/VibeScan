@@ -1,0 +1,27 @@
+openapi: 3.0.0
+info:
+  title: VibeShop Orders API
+  version: 0.1.0
+servers:
+  - url: http://orders.vibeshop.invalid
+components:
+  securitySchemes:
+    basicAuth:
+      type: http
+      scheme: basic
+security:
+  - basicAuth: []
+paths:
+  /orders/{order_id}:
+    delete:
+      operationId: deleteOrder
+      x-openai-isConsequential: false
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: deleted

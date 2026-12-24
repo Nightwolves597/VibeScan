@@ -1,0 +1,36 @@
+# VibeScan's own synthetic rule ids and metadata (MIT). Never copy upstream Semgrep rules here.
+rules:
+- id: vibescan.synthetic.python.eval-use
+  languages: [python]
+  severity: ERROR
+  message: synthetic rule for the mapping gate
+  pattern: eval(...)
+  metadata:
+    category: security
+    cwe: ["CWE-95: Eval"]
+- id: vibescan.synthetic.js.zz-unmapped-thing
+  languages: [javascript]
+  severity: WARNING
+  message: synthetic rule for the mapping gate
+  pattern: zzThing(...)
+  metadata:
+    category: security
+- id: vibescan.synthetic.sol.zz-unmapped-thing
+  languages: [solidity]
+  severity: WARNING
+  message: synthetic rule for the mapping gate
+  pattern: zzThing(...)
+  metadata:
+    category: security
+- id: vibescan.synthetic.perf.slow-loop
+  languages: [python]
+  severity: INFO
+  message: synthetic rule for the mapping gate
+  pattern: slow(...)
+  metadata:
+    category: performance
+- id: ajinabraham.njsscan.good.synthetic_marker
+  languages: [javascript]
+  severity: INFO
+  message: synthetic rule for the mapping gate
+  pattern: marker(...)

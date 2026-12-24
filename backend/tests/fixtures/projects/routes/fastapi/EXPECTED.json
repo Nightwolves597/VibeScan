@@ -1,0 +1,22 @@
+{
+  "routes": [
+    {"framework": "fastapi", "methods": ["POST"], "path": "/login", "file": "guarded/main.py", "line": 26, "auth": "unknown", "rate_limit": "route", "classes": ["login"]},
+    {"framework": "fastapi", "methods": ["GET"], "path": "/me", "file": "guarded/main.py", "line": 33, "auth": "explicit", "rate_limit": "global", "classes": ["data"]},
+    {"framework": "fastapi", "methods": ["DELETE"], "path": "/orders/:order_id", "file": "guarded/main.py", "line": 38, "auth": "explicit", "rate_limit": "global", "classes": ["data"]},
+    {"framework": "fastapi", "methods": ["GET"], "path": "/reports/revenue", "file": "guarded/routers/reports.py", "line": 7, "auth": "explicit", "rate_limit": "global", "classes": []},
+    {"framework": "fastapi", "methods": ["POST"], "path": "/reports/export", "file": "guarded/routers/reports.py", "line": 12, "auth": "explicit", "rate_limit": "global", "classes": ["data"]},
+    {"framework": "fastapi", "methods": ["GET"], "path": "/status", "file": "open/main.py", "line": 16, "auth": "none", "rate_limit": "none", "classes": ["public"]},
+    {"framework": "fastapi", "methods": ["DELETE"], "path": "/orders/:order_id", "file": "open/main.py", "line": 21, "auth": "none", "rate_limit": "none", "classes": ["data"]}
+  ],
+  "findings": [
+    {"rule_id": "vibescan.exposure.debug_mode", "file": "open/main.py", "line": 5, "severity": "medium", "confidence": "high"},
+    {"rule_id": "vibescan.exposure.cors_wildcard", "file": "open/main.py", "line": 6, "severity": "high", "confidence": "high"},
+    {"rule_id": "vibescan.api_auth.mutating_route_unauthenticated", "file": "open/main.py", "line": 21, "severity": "high", "confidence": "medium"}
+  ],
+  "must_not": [
+    {"rule_id_prefix": "vibescan.api_auth.", "file_prefix": "guarded/"},
+    {"rule_id_prefix": "vibescan.rate_limit.", "file_prefix": "guarded/"}
+  ],
+  "status": "ran",
+  "unsupported": []
+}

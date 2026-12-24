@@ -1,0 +1,62 @@
+{
+  "type": "object",
+  "required": [
+    "items"
+  ],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "ref",
+          "verdict",
+          "confidence",
+          "reason",
+          "evidence_line",
+          "severity_change",
+          "severity_reason"
+        ],
+        "properties": {
+          "ref": {
+            "type": "integer"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "likely_real",
+              "likely_false_positive",
+              "unsure"
+            ]
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 240
+          },
+          "evidence_line": {
+            "type": "integer"
+          },
+          "severity_change": {
+            "type": "string",
+            "enum": [
+              "keep",
+              "lower_one"
+            ]
+          },
+          "severity_reason": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    }
+  }
+}

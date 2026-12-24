@@ -1,0 +1,12 @@
+{
+  "name": "nextjs-guarded-fixture",
+  "private": true,
+  "description": "Next.js app with every guard and limiter form, written for VibeScan's golden fixtures.",
+  "dependencies": {
+    "@upstash/ratelimit": "2.0.5",
+    "@upstash/redis": "1.34.3",
+    "next": "15.1.6",
+    "next-auth": "4.24.11",
+    "react": "19.0.0"
+  }
+}

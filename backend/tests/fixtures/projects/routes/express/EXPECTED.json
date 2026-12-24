@@ -1,0 +1,27 @@
+{
+  "routes": [
+    {"framework": "express", "methods": ["POST"], "path": "/login", "file": "guarded/app.js", "line": 17, "auth": "none", "rate_limit": "route", "classes": ["login"]},
+    {"framework": "express", "methods": ["GET"], "path": "/api/reports", "file": "guarded/app.js", "line": 21, "auth": "explicit", "rate_limit": "global", "classes": []},
+    {"framework": "express", "methods": ["POST"], "path": "/api/notes", "file": "guarded/routes/notes.js", "line": 6, "auth": "global", "rate_limit": "global", "classes": []},
+    {"framework": "express", "methods": ["GET"], "path": "/api/users/:id", "file": "guarded/routes/users.js", "line": 6, "auth": "global", "rate_limit": "global", "classes": ["data"]},
+    {"framework": "express", "methods": ["DELETE"], "path": "/api/users/:id", "file": "guarded/routes/users.js", "line": 10, "auth": "global", "rate_limit": "global", "classes": ["data"]},
+    {"framework": "express", "methods": ["POST"], "path": "/login", "file": "open/app.mjs", "line": 14, "auth": "none", "rate_limit": "none", "classes": ["login"]},
+    {"framework": "express", "methods": ["POST"], "path": "/api/notes", "file": "open/routes/notes.mjs", "line": 6, "auth": "none", "rate_limit": "none", "classes": []},
+    {"framework": "express", "methods": ["GET"], "path": "/api/users/:id", "file": "open/routes/users.cjs", "line": 6, "auth": "none", "rate_limit": "none", "classes": ["data"]},
+    {"framework": "express", "methods": ["DELETE"], "path": "/api/users/:id", "file": "open/routes/users.cjs", "line": 10, "auth": "none", "rate_limit": "none", "classes": ["data"]}
+  ],
+  "findings": [
+    {"rule_id": "vibescan.api_auth.no_auth_layer", "file": "open/app.mjs", "line": 9, "severity": "high", "confidence": "high"},
+    {"rule_id": "vibescan.exposure.cors_wildcard", "file": "open/app.mjs", "line": 11, "severity": "high", "confidence": "high"},
+    {"rule_id": "vibescan.session.cookie_insecure_config", "file": "open/app.mjs", "line": 12, "severity": "medium", "confidence": "high"},
+    {"rule_id": "vibescan.mfa.password_login_without_mfa", "file": "open/app.mjs", "line": 14, "severity": "medium", "confidence": "medium"},
+    {"rule_id": "vibescan.rate_limit.login_unlimited", "file": "open/app.mjs", "line": 14, "severity": "high", "confidence": "high"},
+    {"rule_id": "vibescan.exposure.bind_all_interfaces", "file": "open/app.mjs", "line": 22, "severity": "medium", "confidence": "high"}
+  ],
+  "must_not": [
+    {"rule_id_prefix": "vibescan.api_auth.", "file_prefix": "guarded/"},
+    {"rule_id_prefix": "vibescan.rate_limit.", "file_prefix": "guarded/"}
+  ],
+  "status": "ran",
+  "unsupported": []
+}

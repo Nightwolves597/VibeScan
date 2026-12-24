@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+{% autoescape false %}
+<h1>{{ item[1] }}</h1>
+<div class="desc">{{ item[3] }}</div>
+{% endautoescape %}
+<div class="highlight">{{ highlight|safe }}</div>
+<form method="post" action="/cart/add">
+  <input type="hidden" name="pid" value="{{ item[0] }}">
+  <button>Add to cart</button>
+</form>
+{% endblock %}

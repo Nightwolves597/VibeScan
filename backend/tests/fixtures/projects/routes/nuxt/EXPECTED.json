@@ -1,0 +1,24 @@
+{
+  "routes": [
+    {"framework": "nuxt", "methods": ["POST"], "path": "/api/login", "file": "guarded/server/api/login.post.ts", "line": 4, "auth": "heuristic", "rate_limit": "route", "classes": ["login"]},
+    {"framework": "nuxt", "methods": ["DELETE"], "path": "/api/notes/:id", "file": "guarded/server/api/notes/[id].delete.ts", "line": 2, "auth": "global", "rate_limit": "global", "classes": []},
+    {"framework": "nuxt", "methods": ["POST"], "path": "/api/notes", "file": "guarded/server/api/notes/index.post.ts", "line": 2, "auth": "global", "rate_limit": "global", "classes": []},
+    {"framework": "nuxt", "methods": ["GET"], "path": "/export", "file": "guarded/server/routes/export.get.ts", "line": 2, "auth": "explicit", "rate_limit": "global", "classes": ["data"]},
+    {"framework": "nuxt", "methods": ["POST"], "path": "/api/login", "file": "open/server/api/login.post.ts", "line": 2, "auth": "none", "rate_limit": "none", "classes": ["login"]},
+    {"framework": "nuxt", "methods": ["DELETE"], "path": "/api/notes/:id", "file": "open/server/api/notes/[id].delete.ts", "line": 2, "auth": "none", "rate_limit": "none", "classes": []},
+    {"framework": "nuxt", "methods": ["*"], "path": "/api/notes", "file": "open/server/api/notes/index.ts", "line": 2, "auth": "none", "rate_limit": "none", "classes": []},
+    {"framework": "nuxt", "methods": ["GET"], "path": "/export", "file": "open/server/routes/export.get.ts", "line": 2, "auth": "none", "rate_limit": "none", "classes": ["data"]}
+  ],
+  "findings": [
+    {"rule_id": "vibescan.api_auth.no_auth_layer", "file": "open/server/api/login.post.ts", "line": 1, "severity": "high", "confidence": "high"},
+    {"rule_id": "vibescan.mfa.password_login_without_mfa", "file": "open/server/api/login.post.ts", "line": 2, "severity": "medium", "confidence": "medium"},
+    {"rule_id": "vibescan.rate_limit.login_unlimited", "file": "open/server/api/login.post.ts", "line": 2, "severity": "high", "confidence": "high"},
+    {"rule_id": "vibescan.session.token_cookie_flags", "file": "open/server/api/login.post.ts", "line": 7, "severity": "medium", "confidence": "high"}
+  ],
+  "must_not": [
+    {"rule_id_prefix": "vibescan.api_auth.", "file_prefix": "guarded/"},
+    {"rule_id_prefix": "vibescan.rate_limit.", "file_prefix": "guarded/"}
+  ],
+  "status": "ran",
+  "unsupported": []
+}

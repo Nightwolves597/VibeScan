@@ -1,0 +1,51 @@
+name: vibescan_frontend
+description: VibeScan web UI - local vulnerability scanner for vibe-coded projects.
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+  go_router: ^18.1.0
+  flutter_riverpod: ^3.4.3
+  http: ^1.6.0
+  file_picker: ^13.1.0
+  desktop_drop: ^0.8.4
+  lottie: ^3.6.1
+  flutter_animate: ^4.5.2
+  responsive_framework: ^1.5.1
+  flutter_markdown_plus: ^1.0.12
+  re_highlight: ^0.0.3
+  web: ^1.1.1
+  url_launcher: ^6.3.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/JetBrainsMono-Bold.ttf
+          weight: 700

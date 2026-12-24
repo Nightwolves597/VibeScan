@@ -1,0 +1,18 @@
+{
+  "results": [],
+  "scanned": [
+    "{src}/app.py",
+    "{src}/web/x.js"
+  ],
+  "exit": 0,
+  "write": "json",
+  "errors": [
+    {
+      "code": 3,
+      "level": "warn",
+      "type": "Timeout",
+      "message": "Timeout when running rules on web/x.js",
+      "path": "{src}/web/x.js"
+    }
+  ]
+}

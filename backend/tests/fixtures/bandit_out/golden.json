@@ -1,0 +1,58 @@
+{
+  "errors": [
+    {
+      "filename": "/ws/src/legacy/old_print.py",
+      "reason": "syntax error while parsing AST from file"
+    }
+  ],
+  "generated_at": "2026-10-16T12:00:00Z",
+  "metrics": {
+    "_totals": {"CONFIDENCE.HIGH": 3, "SEVERITY.MEDIUM": 2, "SEVERITY.LOW": 1, "loc": 120, "nosec": 0, "skipped_tests": 0}
+  },
+  "results": [
+    {
+      "code": "12 import pickle\n13 data = pickle.loads(blob)\n14 return data\n",
+      "col_offset": 11,
+      "end_col_offset": 29,
+      "filename": "/ws/src/utils.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {"id": 502, "link": "https://cwe.mitre.org/data/definitions/502.html"},
+      "issue_severity": "MEDIUM",
+      "issue_text": "Pickle and modules that wrap it can be unsafe when used to deserialize untrusted data, possible security issue.",
+      "line_number": 13,
+      "line_range": [13],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b301-pickle",
+      "test_id": "B301",
+      "test_name": "blacklist"
+    },
+    {
+      "code": "20     cur.execute(\n21         f\"SELECT * FROM users WHERE name = '{name}'\"\n22     )\n",
+      "col_offset": 16,
+      "end_col_offset": 60,
+      "filename": "/ws/src/db.py",
+      "issue_confidence": "LOW",
+      "issue_cwe": {"id": 89, "link": "https://cwe.mitre.org/data/definitions/89.html"},
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 21,
+      "line_range": [20, 21],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "7 def is_admin(user):\n8     assert user.role == \"admin\"\n9     return True\n",
+      "col_offset": 4,
+      "end_col_offset": 31,
+      "filename": "/ws/src/auth.py",
+      "issue_confidence": "HIGH",
+      "issue_severity": "LOW",
+      "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "line_number": 8,
+      "line_range": [8],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
+      "test_id": "B101",
+      "test_name": "assert_used"
+    }
+  ]
+}

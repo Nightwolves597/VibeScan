@@ -1,0 +1,13 @@
+; <<>> DiG 9.18.24 <<>> TXT shop.dev
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 4242
+;; flags: qr rd ra; QUERY: 1, ANSWER: 2, AUTHORITY: 0, ADDITIONAL: 1
+
+;; QUESTION SECTION:
+;shop.dev.			IN	TXT
+
+;; ANSWER SECTION:
+shop.dev.		300	IN	TXT	"v=spf1 include:_spf.google.com " "~all"
+shop.dev.		300	IN	TXT	"google-site-verification=abc123"
+_dmarc.shop.dev.	300	IN	TXT	"v=DMARC1; p=rej" "ect; rua=mailto:d@shop.dev"
+_spf.google.com.	300	IN	TXT	"v=spf1 ip4:35.190.247.0/24 ~all"
+shop.dev.		300	IN	MX	10 mx1.shop.dev.

@@ -1,0 +1,5 @@
+Server:  router.lan
+Address:  192.168.1.1
+
+*** router.lan can't find _dmarc.shop.dev: Non-existent domain
+*** No mail exchanger (MX) records available for shop.dev

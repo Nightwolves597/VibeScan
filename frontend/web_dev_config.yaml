@@ -1,0 +1,7 @@
+# Development-only. `flutter run -d chrome --web-port 5173` serves the app on
+# http://127.0.0.1:5173 and forwards every /api/ request to the backend
+# started by `cd backend && uv run python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`.
+server:
+  proxy:
+    - prefix: /api/
+      target: http://127.0.0.1:8000/api/

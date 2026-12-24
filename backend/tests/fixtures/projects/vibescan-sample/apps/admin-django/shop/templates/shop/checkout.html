@@ -1,0 +1,20 @@
+{% load static %}
+<!doctype html>
+<html>
+<head>
+  <title>Checkout</title>
+  <script src="https://unpkg.com/vue@2.5.0/dist/vue.js"></script>
+</head>
+<body>
+{% autoescape off %}
+  <div class="bio">{{ bio }}</div>
+{% endautoescape %}
+  <ul>{{ customers|safeseq|join:", " }}</ul>
+  {% debug %}
+  <form method="POST" action="/notes/save/">
+    <textarea name="note"></textarea>
+    <button type="submit">Save</button>
+  </form>
+  <a href="http://help.vibeshop.invalid/checkout">Help</a>
+</body>
+</html>

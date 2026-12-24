@@ -1,0 +1,5 @@
+{
+  "hog_mib": 256,
+  "sleep_s": 30,
+  "write": "none"
+}

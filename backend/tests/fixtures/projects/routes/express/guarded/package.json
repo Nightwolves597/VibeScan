@@ -1,0 +1,12 @@
+{
+  "name": "express-guarded-fixture",
+  "private": true,
+  "description": "Express app with every guard and limiter form, written for VibeScan's golden fixtures.",
+  "dependencies": {
+    "csurf": "1.11.0",
+    "express": "4.21.2",
+    "express-rate-limit": "7.5.0",
+    "passport": "0.7.0",
+    "passport-jwt": "4.0.1"
+  }
+}

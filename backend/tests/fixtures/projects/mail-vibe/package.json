@@ -1,0 +1,5 @@
+{
+  "name": "mail-vibe",
+  "author": "Ann <ann@shopmail.dev>",
+  "dependencies": { "nodemailer": "^6.9.0" }
+}

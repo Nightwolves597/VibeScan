@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="5">
+  <style>.n{stroke:#0C9A86}.f{stroke:#0A7CFF}@media (prefers-color-scheme: dark){.n{stroke:#7FE0D0}.f{stroke:#5FA8FF}}</style>
+  <path class="n" d="M32 6 C40 10 46 11 53 11 V30 C53 44 44 53 32 58 C20 53 11 44 11 30 V11 C18 11 24 10 32 6 Z"/>
+  <path class="n" d="M25 24 L18 32 L25 40 M39 24 L46 32 L39 40"/>
+  <path class="f" d="M35 21 L29 43"/>
+</svg>

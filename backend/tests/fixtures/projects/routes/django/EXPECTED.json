@@ -1,0 +1,30 @@
+{
+  "routes": [
+    {"framework": "django", "methods": ["GET", "POST"], "path": "/api/orders/", "file": "guarded/project/urls.py", "line": 8, "auth": "global", "rate_limit": "global", "classes": ["data"]},
+    {"framework": "django", "methods": ["GET", "PUT", "PATCH", "DELETE"], "path": "/api/orders/:pk/", "file": "guarded/project/urls.py", "line": 8, "auth": "global", "rate_limit": "global", "classes": ["data"]},
+    {"framework": "django", "methods": ["*"], "path": "/login/", "file": "guarded/project/urls.py", "line": 11, "auth": "none", "rate_limit": "route", "classes": ["login"]},
+    {"framework": "django", "methods": ["*"], "path": "/profile/update/", "file": "guarded/project/urls.py", "line": 12, "auth": "global", "rate_limit": "none", "classes": []},
+    {"framework": "django", "methods": ["GET", "POST"], "path": "/reports/", "file": "guarded/project/urls.py", "line": 13, "auth": "explicit", "rate_limit": "none", "classes": []},
+    {"framework": "django", "methods": ["GET", "POST"], "path": "/api/orders/", "file": "open/project/urls.py", "line": 8, "auth": "none", "rate_limit": "none", "classes": ["data"]},
+    {"framework": "django", "methods": ["GET", "PUT", "PATCH", "DELETE"], "path": "/api/orders/:pk/", "file": "open/project/urls.py", "line": 8, "auth": "none", "rate_limit": "none", "classes": ["data"]},
+    {"framework": "django", "methods": ["*"], "path": "/login/", "file": "open/project/urls.py", "line": 11, "auth": "none", "rate_limit": "none", "classes": ["login"]},
+    {"framework": "django", "methods": ["*"], "path": "/profile/update/", "file": "open/project/urls.py", "line": 12, "auth": "none", "rate_limit": "none", "classes": []},
+    {"framework": "django", "methods": ["GET", "POST"], "path": "/reports/", "file": "open/project/urls.py", "line": 13, "auth": "none", "rate_limit": "none", "classes": []},
+    {"framework": "django", "methods": ["*"], "path": "/debug/seed/", "file": "open/project/urls.py", "line": 14, "auth": "none", "rate_limit": "none", "classes": ["debug"]}
+  ],
+  "findings": [
+    {"rule_id": "vibescan.mfa.password_login_without_mfa", "file": "guarded/project/urls.py", "line": 11, "severity": "medium", "confidence": "medium"},
+    {"rule_id": "vibescan.exposure.debug_mode", "file": "open/project/settings.py", "line": 3, "severity": "high", "confidence": "high"},
+    {"rule_id": "vibescan.exposure.allowed_hosts_wildcard", "file": "open/project/settings.py", "line": 4, "severity": "low", "confidence": "high"},
+    {"rule_id": "vibescan.api_auth.no_auth_layer", "file": "open/project/urls.py", "line": 10, "severity": "high", "confidence": "high"},
+    {"rule_id": "vibescan.mfa.password_login_without_mfa", "file": "open/project/urls.py", "line": 11, "severity": "medium", "confidence": "medium"},
+    {"rule_id": "vibescan.rate_limit.login_unlimited", "file": "open/project/urls.py", "line": 11, "severity": "high", "confidence": "high"},
+    {"rule_id": "vibescan.exposure.debug_route", "file": "open/project/urls.py", "line": 14, "severity": "high", "confidence": "high"}
+  ],
+  "must_not": [
+    {"rule_id_prefix": "vibescan.api_auth.", "file_prefix": "guarded/"},
+    {"rule_id_prefix": "vibescan.rate_limit.", "file_prefix": "guarded/"}
+  ],
+  "status": "ran",
+  "unsupported": []
+}

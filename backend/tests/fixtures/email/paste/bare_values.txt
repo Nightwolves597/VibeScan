@@ -1,0 +1,7 @@
+v=spf1 include:mailgun.org ~all
+
+"v=DMARC1; p=none"
+
+v=DKIM1; k=rsa;
+p=MIGfMA0GCSqG
+SIb3DQEBAQUAA4GN

@@ -1,0 +1,33 @@
+{
+  "results": [
+    {
+      "check_id": "{prefix}.python.lang.security.audit.subprocess-shell-true.subprocess-shell-true",
+      "path": "{src}/app.py",
+      "start": {
+        "line": 2,
+        "col": 1
+      },
+      "end": {
+        "line": 2,
+        "col": 30
+      },
+      "severity": "ERROR",
+      "message": "subprocess call with shell=True",
+      "metadata": {
+        "category": "security",
+        "cwe": [
+          "CWE-78: OS Command Injection"
+        ]
+      }
+    }
+  ],
+  "scanned": [
+    "{src}/app.py",
+    "{src}/web/x.js"
+  ],
+  "errors": [],
+  "exit": 0,
+  "write": "json",
+  "write_first": true,
+  "sleep_s": 60
+}

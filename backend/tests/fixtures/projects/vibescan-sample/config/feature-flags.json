@@ -1,0 +1,13 @@
+{
+  "debug": true,
+  "mfaRequired": false,
+  "rateLimit": { "enabled": false, "loginAttemptsPerMinute": 0 },
+  "cors": { "origins": ["*"], "credentials": true },
+  "adminConsole": { "enabled": true, "path": "/__admin", "basicAuth": "admin:admin" },
+  "payments": {
+    "provider": "stripe",
+    "secret": "FAKEpaymentsSecretDoNotUse0000VibeScan3",
+    "publishableKey": "pk_test_FAKE_DO_NOT_USE_0000"
+  },
+  "mailer": { "api_key": "FAKEmailerApiKeyDoNotUse0000VibeScan01" }
+}

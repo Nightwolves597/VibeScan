@@ -1,0 +1,11 @@
+Delivered-To: me@gmail.com
+Return-Path: <bounce@bounces.sendgrid.net>
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@sendgrid.net header.s=smtpapi header.b=abc;
+       spf=pass smtp.mailfrom=bounces.sendgrid.net;
+       dmarc=fail (p=NONE sp=NONE dis=NONE) header.from=shop.dev
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=sendgrid.net;
+	h=from:subject; s=smtpapi; bh=abc=; b=xyz
+DKIM-Signature: v=1; a=rsa-sha256; d=shop.dev; s=s1; h=from; bh=a=; b=b
+From: Shop <orders@shop.dev>
+Subject: Your order

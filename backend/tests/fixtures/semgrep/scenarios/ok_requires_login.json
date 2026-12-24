@@ -1,0 +1,55 @@
+{
+  "results": [
+    {
+      "check_id": "{prefix}.python.lang.security.audit.subprocess-shell-true.subprocess-shell-true",
+      "path": "{src}/app.py",
+      "start": {
+        "line": 2,
+        "col": 1
+      },
+      "end": {
+        "line": 2,
+        "col": 30
+      },
+      "severity": "ERROR",
+      "message": "subprocess call with shell=True",
+      "metadata": {
+        "category": "security",
+        "cwe": [
+          "CWE-78: OS Command Injection"
+        ]
+      },
+      "lines": "requires login",
+      "fingerprint": "requires login"
+    },
+    {
+      "check_id": "{prefix}.javascript.browser.security.insecure-document-method.insecure-innerhtml",
+      "path": "{src}/web/x.js",
+      "start": {
+        "line": 1,
+        "col": 1
+      },
+      "end": {
+        "line": 1,
+        "col": 20
+      },
+      "severity": "WARNING",
+      "message": "innerHTML assignment",
+      "metadata": {
+        "category": "security",
+        "cwe": [
+          "CWE-79: XSS"
+        ]
+      },
+      "lines": "requires login",
+      "fingerprint": "requires login"
+    }
+  ],
+  "scanned": [
+    "{src}/app.py",
+    "{src}/web/x.js"
+  ],
+  "errors": [],
+  "exit": 0,
+  "write": "json"
+}

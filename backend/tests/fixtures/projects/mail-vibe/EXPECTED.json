@@ -1,0 +1,8 @@
+[{"domain": "shopmail.dev", "registrable": "shopmail.dev", "confidence": "high",
+  "evidence": [{"file": ".env.example", "line": 1, "kind": "key", "key": "MAIL_FROM"},
+               {"file": "server/mailer.js", "line": 6, "kind": "sender", "key": null},
+               {"file": "package.json", "line": 3, "kind": "package", "key": null}],
+  "count": 3, "providers": ["sendgrid"]},
+ {"domain": "help.shopmail.dev", "registrable": "shopmail.dev", "confidence": "high",
+  "evidence": [{"file": "backend/settings.py", "line": 2, "kind": "key", "key": "DEFAULT_FROM_EMAIL"}],
+  "count": 1, "providers": ["sendgrid"]}]

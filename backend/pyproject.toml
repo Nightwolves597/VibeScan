@@ -1,0 +1,84 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vibescan-backend"
+version = "0.1.0"
+description = "VibeScan backend: local-only vulnerability scanner for vibe-coded projects"
+requires-python = ">=3.12,<3.14"
+license = "MIT"
+dependencies = [
+    "fastapi>=0.138.0,<1",
+    "starlette>=1.8.0,<2",
+    "uvicorn>=0.54.0",
+    "pydantic>=2.14.1",
+    "pydantic-settings>=2.16.0",
+    "sqlalchemy>=2.1.4",
+    "python-multipart>=0.0.32",
+    "httpx>=0.28.1",
+    "psutil>=7.2.2",
+    "defusedxml>=0.7.1",
+    "puremagic>=2.2.0",
+    "pathspec>=1.1.1",
+    "regex>=2024.11.6",
+    "dnspython>=2.7,<3",
+    "cryptography>=50.0.2",
+    "h11>=0.16.0",
+    "bandit>=1.9.4",
+    "pywin32>=311; sys_platform == 'win32'",
+    "pywebview>=6.2; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+semgrep = ["semgrep>=1.181.0,!=1.179.0,<2; platform_machine != 'ARM64'"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1",
+    "pytest-asyncio>=1.4",
+    "ruff>=0.17",
+    "respx>=0.22",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["fixtures"]
+markers = ["semgrep: needs the semgrep extra"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+# Dump every thread's traceback to stderr when one test runs longer than this, so a
+# hang in CI names the test and the stuck frame instead of running to the job timeout.
+faulthandler_timeout = 300
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:starlette.exceptions.StarletteDeprecationWarning",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = ["tests/fixtures", "static", "rules"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "tests"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.Header",
+    "fastapi.Body",
+    "fastapi.File",
+    "fastapi.Form",
+    "fastapi.Path",
+]

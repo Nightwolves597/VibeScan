@@ -1,0 +1,18 @@
+{
+  "system": {
+    "version": "system-v2",
+    "sha256": "d35781b7131668194ef202076d06c0b80d0833d08ef5ff9ba989d5f4aa4d3ca3"
+  },
+  "triage": {
+    "version": "triage-v1",
+    "sha256": "bc1c994a68a83ba38219c96e9c36760ba82ab9d3970e7cd16a21077030f23469"
+  },
+  "review": {
+    "version": "review-v1",
+    "sha256": "d1a0f3cb4001e740ad2f5a4dcb7bb7784b5bd720d94183a2809f3c9941b2cab4"
+  },
+  "warmup": {
+    "version": "warmup-v1",
+    "sha256": "c118b3840c19356579c44d3659344a853e65c7b5b292e90df0aacfd944946219"
+  }
+}

@@ -1,0 +1,34 @@
+# INTENTIONALLY INSECURE TEST MATERIAL.
+name: ci
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+  issues:
+    types: [opened]
+
+env:
+  DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+  ACTIONS_ALLOW_UNSECURE_COMMANDS: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Greet
+        run: |
+          echo "New issue: ${{ github.event.issue.title }}"
+          echo "PR: ${{ github.event.pull_request.title }}"
+      - name: Install tools
+        run: curl -sSL https://tools.vibeshop.invalid/install.sh | bash
+      - uses: actions/github-script@v6
+        with:
+          script: |
+            console.log("${{ github.event.issue.body }}")
+      - run: npm ci && npm test
+
+  deploy:
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit

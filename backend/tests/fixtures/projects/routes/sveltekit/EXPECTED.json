@@ -1,0 +1,24 @@
+{
+  "routes": [
+    {"framework": "sveltekit", "methods": ["GET"], "path": "/api/notes/:id", "file": "guarded/src/routes/api/notes/[id]/+server.ts", "line": 4, "auth": "global", "rate_limit": "global", "classes": []},
+    {"framework": "sveltekit", "methods": ["DELETE"], "path": "/api/notes/:id", "file": "guarded/src/routes/api/notes/[id]/+server.ts", "line": 8, "auth": "global", "rate_limit": "global", "classes": []},
+    {"framework": "sveltekit", "methods": ["POST"], "path": "/login", "file": "guarded/src/routes/login/+page.server.ts", "line": 7, "auth": "none", "rate_limit": "route", "classes": ["login"]},
+    {"framework": "sveltekit", "methods": ["POST"], "path": "/login?/reset", "file": "guarded/src/routes/login/+page.server.ts", "line": 14, "auth": "none", "rate_limit": "route", "classes": ["reset"]},
+    {"framework": "sveltekit", "methods": ["GET"], "path": "/api/notes/:id", "file": "open/src/routes/api/notes/[id]/+server.ts", "line": 4, "auth": "none", "rate_limit": "none", "classes": []},
+    {"framework": "sveltekit", "methods": ["DELETE"], "path": "/api/notes/:id", "file": "open/src/routes/api/notes/[id]/+server.ts", "line": 8, "auth": "none", "rate_limit": "none", "classes": []},
+    {"framework": "sveltekit", "methods": ["POST"], "path": "/login", "file": "open/src/routes/login/+page.server.ts", "line": 5, "auth": "none", "rate_limit": "none", "classes": ["login"]},
+    {"framework": "sveltekit", "methods": ["POST"], "path": "/login?/reset", "file": "open/src/routes/login/+page.server.ts", "line": 12, "auth": "none", "rate_limit": "none", "classes": ["reset"]}
+  ],
+  "findings": [
+    {"rule_id": "vibescan.api_auth.mutating_route_unauthenticated", "file": "open/src/routes/api/notes/[id]/+server.ts", "line": 8, "severity": "high", "confidence": "medium"},
+    {"rule_id": "vibescan.mfa.password_login_without_mfa", "file": "open/src/routes/login/+page.server.ts", "line": 5, "severity": "medium", "confidence": "medium"},
+    {"rule_id": "vibescan.rate_limit.login_unlimited", "file": "open/src/routes/login/+page.server.ts", "line": 5, "severity": "high", "confidence": "high"},
+    {"rule_id": "vibescan.rate_limit.reset_unlimited", "file": "open/src/routes/login/+page.server.ts", "line": 12, "severity": "high", "confidence": "high"}
+  ],
+  "must_not": [
+    {"rule_id_prefix": "vibescan.api_auth.", "file_prefix": "guarded/"},
+    {"rule_id_prefix": "vibescan.rate_limit.", "file_prefix": "guarded/"}
+  ],
+  "status": "ran",
+  "unsupported": []
+}

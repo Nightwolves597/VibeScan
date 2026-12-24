@@ -1,0 +1,14 @@
+{
+  "exit": 7,
+  "write": "json",
+  "results": [],
+  "scanned": [],
+  "errors": [
+    {
+      "code": 7,
+      "level": "error",
+      "type": "MissingConfig",
+      "message": "missing config file"
+    }
+  ]
+}

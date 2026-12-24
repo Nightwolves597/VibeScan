@@ -1,0 +1,41 @@
+# INTENTIONALLY INSECURE TEST MATERIAL. NEVER DEPLOY.
+version: "3.7"
+services:
+  storefront:
+    build: ./apps/storefront-flask
+    ports:
+      - "5000:5000"
+    environment:
+      FLASK_DEBUG: "1"
+      JWT_SECRET: FAKEsecretDoNotUse0000VibeScanSample42
+    privileged: true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+  api:
+    build: ./apps/api-express
+    ports:
+      - "3000:3000"
+    security_opt:
+      - seccomp:unconfined
+      - label:disable
+  db:
+    image: mysql:latest
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: FAKE-mysql-root-0000
+  postgres:
+    image: postgres:9.6
+    ports:
+      - "0.0.0.0:5432:5432"
+    environment:
+      POSTGRES_PASSWORD: postgres
+  mongo:
+    image: mongo:3.4
+    ports:
+      - "27017:27017"
+  redis:
+    image: redis:latest
+    ports:
+      - "6379:6379"
+    command: redis-server --protected-mode no

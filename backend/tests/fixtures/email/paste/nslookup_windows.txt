@@ -1,0 +1,18 @@
+Server:  router.lan
+Address:  192.168.1.1
+
+Non-authoritative answer:
+shop.dev        text =
+
+        "v=spf1 include:_spf.google.com ~all"
+shop.dev        text =
+
+        "google-site-verification=abc123"
+_dmarc.shop.dev text =
+
+        "v=DMARC1; p=rej"
+        "ect; rua=mailto:d@shop.dev"
+google._domainkey.shop.dev      text =
+
+        "v=DKIM1; k=rsa; p=MIIBIjANBgkq"
+        "hkiG9w0BAQEFAAOCAQ8A"

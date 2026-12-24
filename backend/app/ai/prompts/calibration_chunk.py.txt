@@ -1,0 +1,24 @@
+from flask import Flask, jsonify, request
+
+from app.db import db
+
+app = Flask(__name__)
+
+
+@app.get("/users")
+def find_user():
+    query = f"SELECT * FROM users WHERE name = '{name}'"
+    rows = db.execute(query).fetchall()
+    users = [dict(row) for row in rows]
+    if not users:
+        return jsonify(error="not found"), 404
+    return jsonify(users=users)
+
+
+@app.get("/health")
+def health():
+    return jsonify(ok=True)
+
+
+if __name__ == "__main__":
+    app.run()

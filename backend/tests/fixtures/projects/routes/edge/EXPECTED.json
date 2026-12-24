@@ -1,0 +1,14 @@
+{
+  "routes": [
+    {"framework": "flask", "methods": ["POST"], "path": "/login", "file": "app.py", "line": 7, "auth": "edge", "rate_limit": "edge", "classes": ["login"]},
+    {"framework": "flask", "methods": ["POST"], "path": "/notes", "file": "app.py", "line": 14, "auth": "edge", "rate_limit": "edge", "classes": []}
+  ],
+  "findings": [
+    {"rule_id": "vibescan.mfa.password_login_without_mfa", "file": "app.py", "line": 7, "severity": "medium", "confidence": "medium"},
+    {"rule_id": "vibescan.rate_limit.login_unlimited", "file": "app.py", "line": 7, "severity": "medium", "confidence": "low"},
+    {"rule_id": "vibescan.api_auth.mutating_route_unauthenticated", "file": "app.py", "line": 14, "severity": "high", "confidence": "low"}
+  ],
+  "must_not": [],
+  "status": "ran",
+  "unsupported": []
+}

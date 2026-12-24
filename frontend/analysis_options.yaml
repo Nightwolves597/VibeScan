@@ -1,0 +1,20 @@
+# flutter analyze runs with --fatal-infos --fatal-warnings by default, so every
+# lint below (and every deprecation) blocks CI. Keep the code warning-free.
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    avoid_web_libraries_in_flutter: error   # dart:html is banned; use package:web
+    deprecated_member_use: warning
+    unused_import: warning
+  exclude:
+    - build/**
+    - web/**
+
+linter:
+  rules:
+    prefer_single_quotes: true
+    avoid_web_libraries_in_flutter: true
+    always_declare_return_types: true
+    prefer_final_locals: true
+    unnecessary_lambdas: true

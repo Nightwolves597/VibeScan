@@ -1,0 +1,13 @@
+# Used only by the setup capability smoke test (setup.sh / setup.ps1) to prove Semgrep runs on this machine.
+rules:
+  - id: vibescan-smoke-eval
+    languages: [python]
+    severity: WARNING
+    message: "Smoke test: eval() call detected (this rule only verifies that Semgrep runs on this machine)"
+    pattern: eval(...)
+    metadata:
+      category: security
+      cwe: "CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code ('Eval Injection')"
+      license: MIT
+      vibescan:
+        category: injection

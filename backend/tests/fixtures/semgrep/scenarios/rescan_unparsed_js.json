@@ -1,0 +1,25 @@
+{
+  "results": [],
+  "scanned": [
+    "{src}/app.py",
+    "{src}/web/x.js"
+  ],
+  "exit": 0,
+  "write": "json",
+  "errors": [
+    {
+      "code": 3,
+      "level": "warn",
+      "type": [
+        "PartialParsing",
+        [
+          {
+            "path": "{src}/web/x.js"
+          }
+        ]
+      ],
+      "message": "Syntax error",
+      "path": "{src}/web/x.js"
+    }
+  ]
+}

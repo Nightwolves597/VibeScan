@@ -1,0 +1,11 @@
+# VibeScan Bandit configuration, passed with `-c` on every run.
+# Every Bandit test runs; nothing is skipped and no directory is excluded here (the runner passes
+# `-x '*/.git/*,*/node_modules/*,*/__pycache__/*'` and `--ignore-nosec` on the command line). Uploaded `.bandit` / `bandit.yaml`
+# files are quarantined before the scan, so this is the only config Bandit ever sees.
+skips: []
+exclude_dirs: []
+
+# `assert` is the idiom in tests; without this, hundreds of B101 findings drive the grade to F.
+# Matched with fnmatch against the full file path.
+assert_used:
+  skips: ['*/tests/*', '*/test_*.py', '*_test.py', '*/conftest.py']
