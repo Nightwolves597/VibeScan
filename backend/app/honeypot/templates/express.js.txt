@@ -1,0 +1,115 @@
+// Honeypot traps for your website, made with VibeScan.
+//
+// Real visitors never see these traps, so anyone who touches one is a bot or an attacker.
+// Every hit is added to honeypot.log, one JSON line each. Passwords are never saved.
+const fs = require("node:fs");
+#if login
+const express = require("express");
+#endif
+
+const LOG_FILE = "honeypot.log"; // keep it out of your public folder
+#if login
+const LOGIN_PATHS = ["/wp-login.php", "/administrator", "/admin-login"]; // remove any you really use
+const loginPage = (error) => `<!DOCTYPE html><html><head><title>Admin login</title>
+<meta name="robots" content="noindex"></head><body><h1>Admin login</h1>${error}
+<form method="post"><p>Username <input name="username"></p>
+<p>Password <input name="password" type="password"></p><button>Log in</button></form>
+</body></html>`;
+#endif
+#if files
+// Made-up contents: these passwords work nowhere.
+const BAIT = {
+  "/.env": "APP_ENV=production\nDB_USER=app\nDB_PASSWORD=winter-Harbor-88\n",
+  "/.git/config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n",
+  "/backup.sql": "-- Dump\nCREATE TABLE users (id int, email text, password text);\n",
+};
+#endif
+#if form
+const FIELD = "website_url"; // the hidden form field; people cannot see it, bots fill it in
+#endif
+#if block
+const BLOCK_AFTER = 3; // hits before an address is blocked
+const BLOCK_MS = 60 * 60 * 1000;
+const hits = new Map();
+const blocked = new Map();
+// Your own network or proxy: blocking it could lock everyone out.
+const PRIVATE = /^(::ffff:)?(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)|^::1$|^f[cd]|^fe80/i;
+#endif
+
+function visitorIp(req) {
+  const peer = req.socket.remoteAddress || "unknown";
+#if ip_direct
+  return peer;
+#endif
+#if ip_proxy
+  // The last address is the one your own proxy added; earlier ones can be faked.
+  return (req.get("x-forwarded-for") || peer).split(",").pop().trim();
+#endif
+#if ip_cloudflare
+  return req.get("cf-connecting-ip") || peer;
+#endif
+}
+
+function trapped(req, trap, username) {
+  const ip = visitorIp(req);
+  const hit = {
+    time: new Date().toISOString(),
+    ip,
+    trap,
+    path: req.path.slice(0, 300),
+    agent: (req.get("user-agent") || "").slice(0, 300),
+    username: typeof username === "string" ? username.slice(0, 100) : undefined,
+  };
+  fs.appendFile(LOG_FILE, JSON.stringify(hit) + "\n", () => {});
+#if block
+  if (PRIVATE.test(ip)) return;
+  if (hits.size > 10000) hits.clear();
+  hits.set(ip, (hits.get(ip) || 0) + 1);
+  if (hits.get(ip) >= BLOCK_AFTER) {
+    blocked.set(ip, Date.now() + BLOCK_MS);
+    hits.delete(ip);
+  }
+#endif
+}
+
+function protect(app) {
+#if block
+  app.use((req, res, next) => {
+    const until = blocked.get(visitorIp(req));
+    if (until > Date.now()) return res.status(403).send("Forbidden");
+    if (until) blocked.delete(visitorIp(req));
+    next();
+  });
+#endif
+#if login
+  app.get(LOGIN_PATHS, (req, res) => {
+    trapped(req, "login");
+    res.send(loginPage(""));
+  });
+  app.post(LOGIN_PATHS, express.urlencoded({ extended: false, limit: "8kb" }), (req, res) => {
+    trapped(req, "login", req.body?.username);
+    res.send(loginPage("<p>Wrong username or password.</p>"));
+  });
+#endif
+#if files
+  app.get(Object.keys(BAIT), (req, res) => {
+    trapped(req, "file");
+    res.type("text/plain").send(BAIT[req.path] || "");
+  });
+#endif
+}
+#if form
+
+// True when the hidden field was filled in, so a bot sent this form.
+function caught(req) {
+  if (!req.body?.[FIELD]) return false;
+  trapped(req, "form");
+  return true;
+}
+#endif
+
+#if form
+module.exports = { protect, caught };
+#else
+module.exports = { protect };
+#endif

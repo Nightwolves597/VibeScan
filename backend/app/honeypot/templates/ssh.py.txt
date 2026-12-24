@@ -1,0 +1,116 @@
+"""A fake SSH server for your own server, made with VibeScan.
+
+Bots connect, try passwords, and are always refused. Every try is added to ssh-honeypot.log,
+one JSON line each. No password is ever accepted and nothing an attacker sends is run.
+"""
+
+import asyncio
+import json
+import time
+from pathlib import Path
+
+import asyncssh
+
+PORT = __PORT__
+LOG_FILE = Path("ssh-honeypot.log")
+KEY_FILE = Path("ssh-honeypot.key")
+MAX_LOG_BYTES = 50_000_000
+MAX_CONNECTIONS = 100
+MAX_TRIES = 6  # per connection, like a real server
+ALERT_AFTER = 5  # tries within a minute that count as brute force
+#if slow
+SLOW_SECONDS = 5  # wait before every answer, to waste the bot's time
+#endif
+#if block
+BLOCK_SECONDS = 3600
+blocked = {}
+#endif
+recent = {}
+connections = set()
+
+
+def write(event):
+    if LOG_FILE.exists() and LOG_FILE.stat().st_size > MAX_LOG_BYTES:
+        LOG_FILE.replace(LOG_FILE.with_suffix(".old.log"))
+    line = json.dumps({"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **event})
+    with LOG_FILE.open("a", encoding="utf-8") as f:
+        f.write(line + "\n")
+    print(line, flush=True)
+
+
+def tries_last_minute(ip):
+    now = time.time()
+    if len(recent) > 10_000:
+        recent.clear()
+    recent[ip] = [t for t in recent.get(ip, []) if t > now - 60][-500:] + [now]
+    return len(recent[ip])
+
+
+class FakeSSH(asyncssh.SSHServer):
+    def connection_made(self, conn):
+        self.conn = conn
+        self.ip = conn.get_extra_info("peername")[0]
+        self.tries = 0
+#if block
+        if blocked.get(self.ip, 0) > time.time():
+            conn.abort()
+            return
+        blocked.pop(self.ip, None)
+#endif
+        if len(connections) >= MAX_CONNECTIONS:
+            conn.abort()
+            return
+        connections.add(conn)
+
+    def connection_lost(self, exc):
+        connections.discard(self.conn)
+
+    def begin_auth(self, username):
+        return True  # always ask for a password
+
+    def password_auth_supported(self):
+        return True
+
+    async def validate_password(self, username, password):
+        self.tries += 1
+        brute_force = tries_last_minute(self.ip) >= ALERT_AFTER
+        write(
+            {
+                "ip": self.ip,
+                "username": username[:200],
+                "password": password[:200],
+                "client": self.conn.get_extra_info("client_version"),
+                "brute_force": brute_force,
+            }
+        )
+#if slow
+        await asyncio.sleep(SLOW_SECONDS)
+#endif
+#if block
+        if brute_force:
+            blocked[self.ip] = time.time() + BLOCK_SECONDS
+            self.conn.abort()
+            return False
+#endif
+        if self.tries >= MAX_TRIES:
+            self.conn.disconnect(asyncssh.DISC_PROTOCOL_ERROR, "Too many authentication failures")
+        return False
+
+
+async def main():
+    if not KEY_FILE.exists():
+        asyncssh.generate_private_key("ssh-ed25519").write_private_key(KEY_FILE)
+    await asyncssh.listen(
+        "0.0.0.0",
+        PORT,
+        server_factory=FakeSSH,
+        server_host_keys=[str(KEY_FILE)],
+        server_version="OpenSSH_9.6p1 Ubuntu-3ubuntu13.5",
+        login_timeout=120,
+    )
+    print(f"Fake SSH server is listening on port {PORT}", flush=True)
+    await asyncio.Event().wait()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -11,6 +11,8 @@ import 'core/theme.dart';
 import 'core/theme/glass.dart';
 import 'features/attack/attack_page.dart';
 import 'features/dashboard/dashboard_page.dart';
+import 'features/honeypot/honeypot_detail_page.dart';
+import 'features/honeypot/honeypot_page.dart';
 import 'features/machine/my_pc_page.dart';
 import 'features/patterns/pattern_page.dart';
 import 'features/projects/project_detail_page.dart';
@@ -124,6 +126,12 @@ GoRouter buildRouter({
             path: '/attack/:id',
             builder: (_, state) =>
                 AttackRunPage(runId: state.pathParameters['id']!),
+          ),
+          GoRoute(path: '/honeypot', builder: (_, _) => const HoneypotPage()),
+          GoRoute(
+            path: '/honeypot/:id',
+            builder: (_, state) =>
+                HoneypotDetailPage(id: state.pathParameters['id']!),
           ),
         ],
       ),

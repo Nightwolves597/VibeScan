@@ -1,0 +1,65 @@
+
+
+# --- FastAPI ---
+#if login
+from urllib.parse import parse_qs  # noqa: E402
+
+#endif
+from fastapi import Request  # noqa: E402
+from fastapi.responses import HTMLResponse, PlainTextResponse  # noqa: E402
+
+
+def visitor_ip(request: Request):
+    peer = request.client.host if request.client else "unknown"
+#if ip_direct
+    return peer
+#endif
+#if ip_proxy
+    # The last address is the one your own proxy added; earlier ones can be faked.
+    return request.headers.get("x-forwarded-for", peer).split(",")[-1].strip()
+#endif
+#if ip_cloudflare
+    return request.headers.get("cf-connecting-ip", peer)
+#endif
+
+
+def protect(app):
+    @app.middleware("http")
+    async def honeypot(request: Request, call_next):
+        ip, path = visitor_ip(request), request.url.path
+        agent = request.headers.get("user-agent", "")
+#if block
+        if is_blocked(ip):
+            return PlainTextResponse("Forbidden", 403)
+#endif
+#if login
+        if (path.rstrip("/") or "/") in LOGIN_PATHS:
+            failed, username = request.method == "POST", None
+            if failed:
+                body = b""
+                async for chunk in request.stream():
+                    body += chunk
+                    if len(body) > 8192:
+                        break
+                form = parse_qs(body[:8192].decode("utf-8", "replace"))
+                username = form.get("username", [""])[0]
+            trapped(ip, "login", path, agent, username)
+            error = "<p>Wrong username or password.</p>" if failed else ""
+            return HTMLResponse(LOGIN_PAGE % error)
+#endif
+#if files
+        if path in BAIT:
+            trapped(ip, "file", path, agent)
+            return PlainTextResponse(BAIT[path])
+#endif
+        return await call_next(request)
+#if form
+
+
+def caught(request: Request, website_url: str | None):
+    """True when the hidden field was filled in, so a bot sent this form."""
+    if not website_url:
+        return False
+    trapped(visitor_ip(request), "form", request.url.path, request.headers.get("user-agent", ""))
+    return True
+#endif

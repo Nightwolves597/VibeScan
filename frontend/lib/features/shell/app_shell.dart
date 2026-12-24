@@ -48,6 +48,12 @@ const List<ShellDestination> kShellDestinations = <ShellDestination>[
     path: '/attack',
   ),
   ShellDestination(
+    label: 'Honeypot',
+    icon: Icons.hive_outlined,
+    selectedIcon: Icons.hive,
+    path: '/honeypot',
+  ),
+  ShellDestination(
     label: 'Projects',
     icon: Icons.folder_outlined,
     selectedIcon: Icons.folder,
@@ -78,9 +84,10 @@ const double kSidebarWidth = 232;
 int shellIndexFor(String location) {
   if (location.startsWith('/scan/new')) return 1;
   if (location.startsWith('/attack')) return 2;
-  if (location.startsWith('/projects')) return 3;
-  if (location.startsWith('/my-pc')) return 4;
-  if (location.startsWith('/settings')) return 5;
+  if (location.startsWith('/honeypot')) return 3;
+  if (location.startsWith('/projects')) return 4;
+  if (location.startsWith('/my-pc')) return 5;
+  if (location.startsWith('/settings')) return 6;
   return 0;
 }
 
@@ -113,6 +120,10 @@ class AppShell extends StatelessWidget {
       bottomNavigationBar: NavigationBar(
         key: const Key('shell-bar'),
         selectedIndex: index,
+        // Seven labels do not fit across a phone; the icons keep tooltips.
+        labelBehavior: isCompact(context)
+            ? NavigationDestinationLabelBehavior.alwaysHide
+            : null,
         onDestinationSelected: (i) => context.go(kShellDestinations[i].path),
         destinations: [
           for (final d in kShellDestinations)

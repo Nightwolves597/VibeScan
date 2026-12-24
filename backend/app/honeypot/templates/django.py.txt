@@ -1,0 +1,59 @@
+
+
+# --- Django ---
+#if block
+from django.http import HttpResponseForbidden  # noqa: E402
+#endif
+from django.http import HttpResponse  # noqa: E402
+
+
+def visitor_ip(request):
+    peer = request.META.get("REMOTE_ADDR", "unknown")
+#if ip_direct
+    return peer
+#endif
+#if ip_proxy
+    # The last address is the one your own proxy added; earlier ones can be faked.
+    return request.META.get("HTTP_X_FORWARDED_FOR", peer).split(",")[-1].strip()
+#endif
+#if ip_cloudflare
+    return request.META.get("HTTP_CF_CONNECTING_IP", peer)
+#endif
+
+
+def honeypot(get_response):
+    """The middleware to list in settings.py."""
+
+    def middleware(request):
+        ip, path = visitor_ip(request), request.path
+        agent = request.META.get("HTTP_USER_AGENT", "")
+#if block
+        if is_blocked(ip):
+            return HttpResponseForbidden("Forbidden")
+#endif
+#if login
+        if (path.rstrip("/") or "/") in LOGIN_PATHS:
+            failed = request.method == "POST"
+            username = request.POST.get("username", "") if failed else None
+            trapped(ip, "login", path, agent, username)
+            error = "<p>Wrong username or password.</p>" if failed else ""
+            return HttpResponse(LOGIN_PAGE % error)
+#endif
+#if files
+        if path in BAIT:
+            trapped(ip, "file", path, agent)
+            return HttpResponse(BAIT[path], content_type="text/plain")
+#endif
+        return get_response(request)
+
+    return middleware
+#if form
+
+
+def caught(request):
+    """True when the hidden field was filled in, so a bot sent this form."""
+    if not request.POST.get(FIELD):
+        return False
+    trapped(visitor_ip(request), "form", request.path, request.META.get("HTTP_USER_AGENT", ""))
+    return True
+#endif

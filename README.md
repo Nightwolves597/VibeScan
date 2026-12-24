@@ -12,6 +12,7 @@ Grab **VibeScan-Setup.exe** from the [Releases](https://github.com/Nightwolves59
 
 - **My PC**: on start it reads your CPU, RAM and GPU and tells you which local AI model your machine can run well, then downloads it for you.
 - **Attack my app**: point it at your own app running on localhost and it runs safe, read-only probes (SQL injection, XSS, template injection, path traversal, open redirects, leaked secrets, missing headers, open CORS, APIs without login) and grades the result A to F. It only ever targets localhost.
+- **Honeypot**: set up a fake SSH, web admin, FTP, Telnet, MySQL or Redis login and see who attacks it, with which usernames and passwords. It can also slow down or block attackers, and it writes ready-to-paste trap code for your own website (Express, Next.js, Flask, FastAPI, Django, PHP) or a fake SSH login for your server.
 - **Code scan**: drop in a project zip and get findings from Semgrep, Bandit and the custom analyzers, explained by the local AI.
 
 ## What it checks
@@ -20,7 +21,7 @@ Injection and SQL injection · XSS, CSRF, SSRF · unsafe payload handling and SV
 
 ## Quick start
 
-You need an internet connection **once**, for setup. After that VibeScan runs fully offline; the only network traffic it ever creates is a network scan or live DNS check you start yourself.
+You need an internet connection **once**, for setup. After that VibeScan runs fully offline; the only network traffic it ever creates is a network scan or live DNS check you start yourself, and replies to whoever connects to a honeypot you opened to your network.
 
 ### Windows 10 (22H2 or newer) / Windows 11, 64-bit
 
@@ -72,10 +73,10 @@ Semgrep has no native build for Windows on ARM; those PCs run with Bandit and th
 
 ## Safety
 
-Uploaded code is only parsed, never executed, built or installed. Network scans run only against a host you confirm you own or are authorized to test. See `SECURITY.md` (coming) for details.
+Uploaded code is only parsed, never executed, built or installed. Honeypots answer with fixed text only: nothing an attacker sends is run. They listen on this computer only, unless you choose to let other devices in. Network scans run only against a host you confirm you own or are authorized to test. See `SECURITY.md` (coming) for details.
 
 ## License
 
 MIT. Third-party scanner rules are downloaded at setup time under their own licenses and are not part of this repository.
 
-The backend depends on dnspython (ISC licence) and cryptography (Apache-2.0 or BSD-3-Clause), installed by setup.
+The backend depends on dnspython (ISC licence), cryptography (Apache-2.0 or BSD-3-Clause) and AsyncSSH (EPL-2.0 or GPL-2.0-or-later), installed by setup.
