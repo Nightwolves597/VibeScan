@@ -8,11 +8,20 @@ extension AttackApi on ApiClient {
   Future<List<Map<String, Object?>>> attackTargets() async =>
       asMaps(asMap(await requestJson('GET', '/api/attack/targets'))['items']);
 
-  Future<Map<String, Object?>> startAttack(String url) async => asMap(
+  Future<Map<String, Object?>> startAttack(
+    String url, {
+    String testUser = '',
+    String testPassword = '',
+  }) async => asMap(
     await requestJson(
       'POST',
       '/api/attack',
-      jsonBody: {'url': url, 'confirm_own_app': true},
+      jsonBody: {
+        'url': url,
+        'confirm_own_app': true,
+        'test_user': testUser,
+        'test_password': testPassword,
+      },
     ),
   );
 

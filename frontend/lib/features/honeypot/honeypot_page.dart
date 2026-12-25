@@ -283,6 +283,7 @@ class _AddHoneypotState extends ConsumerState<_AddHoneypot> {
   bool _keepPasswords = true;
   bool _autostart = false;
   bool _starting = false;
+  bool _advanced = false;
   String? _error;
 
   @override
@@ -444,53 +445,82 @@ class _AddHoneypotState extends ConsumerState<_AddHoneypot> {
                   _error = null;
                 }),
               ),
-              ChoiceField(
-                key: const Key('honeypot-response'),
-                label: 'When someone attacks',
-                value: _response,
-                choices: kResponses,
-                onChanged: (v) => setState(() => _response = v),
-              ),
-              ChoiceField(
-                key: const Key('honeypot-alert'),
-                label: 'Call it brute force after',
-                value: _alertAfter,
-                choices: const {
-                  '3': '3 tries in a minute',
-                  '5': '5 tries in a minute',
-                  '10': '10 tries in a minute',
-                  '30': '30 tries in a minute',
-                },
-                onChanged: (v) => setState(() => _alertAfter = v),
-              ),
-              TextField(
-                key: const Key('honeypot-name'),
-                controller: _name,
-                maxLength: 60,
-                decoration: const InputDecoration(
-                  labelText: 'Name (optional)',
-                  counterText: '',
-                  border: OutlineInputBorder(),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 8),
-          SwitchListTile(
-            key: const Key('honeypot-passwords'),
-            contentPadding: EdgeInsets.zero,
-            value: _keepPasswords,
-            onChanged: (v) => setState(() => _keepPasswords = v),
-            title: const Text('Save the passwords they try'),
-            subtitle: const Text('Stays on this computer.'),
+          InkWell(
+            key: const Key('honeypot-advanced-toggle'),
+            onTap: () => setState(() => _advanced = !_advanced),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    _advanced ? Icons.expand_less : Icons.expand_more,
+                    size: 20,
+                    color: c.secondaryLabel,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'More options',
+                    style: VsText.body.copyWith(color: c.label),
+                  ),
+                ],
+              ),
+            ),
           ),
-          SwitchListTile(
-            key: const Key('honeypot-autostart'),
-            contentPadding: EdgeInsets.zero,
-            value: _autostart,
-            onChanged: (v) => setState(() => _autostart = v),
-            title: const Text('Start it whenever VibeScan opens'),
-          ),
+          if (_advanced) ...[
+            const SizedBox(height: 8),
+            FieldGrid(
+              children: [
+                ChoiceField(
+                  key: const Key('honeypot-response'),
+                  label: 'When someone attacks',
+                  value: _response,
+                  choices: kResponses,
+                  onChanged: (v) => setState(() => _response = v),
+                ),
+                ChoiceField(
+                  key: const Key('honeypot-alert'),
+                  label: 'Call it brute force after',
+                  value: _alertAfter,
+                  choices: const {
+                    '3': '3 tries in a minute',
+                    '5': '5 tries in a minute',
+                    '10': '10 tries in a minute',
+                    '30': '30 tries in a minute',
+                  },
+                  onChanged: (v) => setState(() => _alertAfter = v),
+                ),
+                TextField(
+                  key: const Key('honeypot-name'),
+                  controller: _name,
+                  maxLength: 60,
+                  decoration: const InputDecoration(
+                    labelText: 'Name (optional)',
+                    counterText: '',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              key: const Key('honeypot-passwords'),
+              contentPadding: EdgeInsets.zero,
+              value: _keepPasswords,
+              onChanged: (v) => setState(() => _keepPasswords = v),
+              title: const Text('Save the passwords they try'),
+              subtitle: const Text('Stays on this computer.'),
+            ),
+            SwitchListTile(
+              key: const Key('honeypot-autostart'),
+              contentPadding: EdgeInsets.zero,
+              value: _autostart,
+              onChanged: (v) => setState(() => _autostart = v),
+              title: const Text('Start it whenever VibeScan opens'),
+            ),
+          ],
           if (_exposure == 'network')
             CheckboxListTile(
               key: const Key('honeypot-confirm'),

@@ -1,7 +1,9 @@
 """Attack your own local app: crawl it, then run safe probes and collect findings.
 
-Only GET/HEAD/OPTIONS/TRACE requests with harmless marker values; nothing is submitted, created
-or deleted. Every request goes to a loopback address (see target.py), capped in count and time.
+Mostly GET/HEAD/OPTIONS/TRACE requests with harmless marker values. The only POSTs are
+wrong-on-purpose logins to the app's own sign-in form or API (to test for injection, default
+passwords and missing rate limits); nothing is registered, created or deleted. Every request
+goes to a loopback address (see target.py), capped in count and time.
 """
 
 from __future__ import annotations
@@ -56,6 +58,7 @@ PHASES: tuple[tuple[str, str], ...] = (
     ("errors", "Checking error pages for leaked stack traces"),
     ("secrets", "Scanning JavaScript for leaked keys"),
     ("apis", "Calling your APIs without logging in"),
+    ("login", "Testing the login: injection, default and guessable passwords"),
 )
 
 
@@ -108,14 +111,34 @@ class AttackRun:
     endpoints: list[dict[str, Any]] = field(default_factory=list)
     findings: dict[tuple[str, str], Finding] = field(default_factory=dict)
 
-    SITE_WIDE = ("header-", "cookie-", "secret-generic", "sourcemap", "trace", "errors-", "cors-")
+    # One finding per kind of problem; other places with it go in its `also` list (friendlier
+    # than ten rows of the same bug). The input attacks collapse by kind too.
+    SITE_WIDE = (
+        "header-",
+        "cookie-",
+        "secret-generic",
+        "sourcemap",
+        "trace",
+        "errors-",
+        "cors-",
+        "sqli",
+        "xss-reflected",
+        "ssti",
+        "path-traversal",
+        "open-redirect",
+        "csrf-form",
+    )
 
     def add(self, finding: Finding) -> None:
         key = (finding.check, "*") if finding.check.startswith(self.SITE_WIDE) else finding.key()
         if finding.check.startswith("cookie-"):
             key = (finding.check, finding.title)
-        if key not in self.findings:
+        existing = self.findings.get(key)
+        if existing is None:
             self.findings[key] = finding
+        elif finding.url != existing.url and finding.url not in existing.also:
+            # Same bug in another place: list it under the first one instead of repeating it.
+            existing.also.append(finding.url)
 
     def sorted_findings(self) -> list[Finding]:
         return sorted(
@@ -141,6 +164,8 @@ class AttackRun:
         }
 
     def to_json(self) -> dict[str, Any]:
+        from app.network.attack import report
+
         out = self.summary()
         out.update(
             notes=self.notes,
@@ -150,6 +175,7 @@ class AttackRun:
             findings=[f.to_json() for f in self.sorted_findings()],
             phases=[{"id": p, "label": label} for p, label in PHASES],
         )
+        out["fix_prompt"] = report.fix_prompt(out) if self.status == "done" else None
         return out
 
 
@@ -182,7 +208,12 @@ class Prober:
         await self.client.aclose()
 
     async def fetch(
-        self, path: str, *, method: str = "GET", headers: dict[str, str] | None = None
+        self,
+        path: str,
+        *,
+        method: str = "GET",
+        headers: dict[str, str] | None = None,
+        content: bytes | None = None,
     ) -> Resp | None:
         if self.run.requests >= self.max_requests:
             raise BudgetSpent()
@@ -191,7 +222,9 @@ class Prober:
             path = "/" + path
         async with self.sem:
             try:
-                async with self.client.stream(method, path, headers=headers) as resp:
+                async with self.client.stream(
+                    method, path, headers=headers, content=content
+                ) as resp:
                     chunks, size = [], 0
                     async for chunk in resp.aiter_bytes():
                         chunks.append(chunk)
@@ -212,7 +245,8 @@ def _with_param(path: str, name: str, value: str) -> str:
 
 
 def _similar(a: Resp | None, b: Resp | None) -> bool:
-    """True when `a` looks like the app's catch-all/404 page `b` (SPA fallbacks answer 200 everywhere)."""
+    """True when `a` looks like the app's catch-all/404 page `b` (SPA fallbacks answer 200 "
+    "everywhere)."""
     if a is None or b is None:
         return False
     if a.status != b.status:
@@ -247,6 +281,8 @@ async def run_attack(
     max_requests: int = 900,
     deadline_s: float = 300.0,
     timeout: float = 8.0,
+    test_user: str = "",
+    test_password: str = "",
     transport: httpx.AsyncBaseTransport | None = None,
     on_phase: Callable[[AttackRun], None] | None = None,
 ) -> AttackRun:
@@ -280,14 +316,15 @@ async def run_attack(
     if prober is None or first is None:
         run.status = "failed"
         run.error = (
-            f"Nothing answered at {target.display}. Start your app first (for example npm run dev), "
+            f"Nothing answered at {target.display}. Start your app first (for example npm run "
+            f"dev), "
             "check the port number, then try again."
         )
         run.finished_at = time.time()
         return run
 
     try:
-        await _attack(run, target, prober, first, phase, late)
+        await _attack(run, target, prober, first, phase, late, test_user, test_password)
         if late():
             run.notes.append(
                 "Stopped early: the 5-minute time limit was reached. Results so far are shown."
@@ -307,7 +344,16 @@ async def run_attack(
     return run
 
 
-async def _attack(run: AttackRun, target: Target, p: Prober, first: Resp, phase, late) -> None:  # noqa: C901
+async def _attack(  # noqa: C901, PLR0913
+    run: AttackRun,
+    target: Target,
+    p: Prober,
+    first: Resp,
+    phase,
+    late,
+    test_user: str = "",
+    test_password: str = "",
+) -> None:
     https = target.scheme == "https"
     origin_host = target.host_header
     base_url = f"{target.scheme}://{origin_host}"
@@ -317,8 +363,10 @@ async def _attack(run: AttackRun, target: Target, p: Prober, first: Resp, phase,
     run.dev_server = _detect_dev_server(first.text, first.headers)
     if run.dev_server:
         run.notes.append(
-            f"This looks like a {run.dev_server}. Dev servers skip production settings, so some header "
-            "findings may only apply here. For the real picture, build and run the production version "
+            f"This looks like a {run.dev_server}. Dev servers skip production settings, so some "
+            f"header "
+            "findings may only apply here. For the real picture, build and run the production "
+            "version "
             "(e.g. npm run build then npm start) and attack that too."
         )
 
@@ -371,7 +419,9 @@ async def _attack(run: AttackRun, target: Target, p: Prober, first: Resp, phase,
             links = checks.parse_html(r.text)
             for ref in links.links:
                 nxt = checks.same_origin_path(base_url + key, ref, origin_host)
-                if nxt and nxt not in seen:
+                # Don't follow logout/delete-style links: a GET to one could end our session
+                # or change the app's data.
+                if nxt and nxt not in seen and not checks.RISKY_PATH.search(nxt):
                     queue.append(nxt)
             for ref in links.scripts:
                 sp = checks.same_origin_path(base_url + key, ref, origin_host)
@@ -391,9 +441,11 @@ async def _attack(run: AttackRun, target: Target, p: Prober, first: Resp, phase,
             if api not in api_list:
                 api_list.append(api)
 
-    for sp in script_paths[:MAX_SCRIPTS]:
-        if late():
-            break
+    script_queue = deque(script_paths)
+    while script_queue and len(scripts) < MAX_SCRIPTS and not late():
+        sp = script_queue.popleft()
+        if sp in scripts:
+            continue
         r = await p.fetch(sp)
         if r is None or r.status != 200 or r.is_html:
             continue
@@ -401,6 +453,12 @@ async def _attack(run: AttackRun, target: Target, p: Prober, first: Resp, phase,
         for api in checks.api_paths(r.text):
             if api not in api_list:
                 api_list.append(api)
+        # Dev servers (Vite, Next) ship one module per file; follow the app's own imports so the
+        # secret scan and API discovery see the real code, not just the bootstrap script.
+        for imp in checks.script_imports(r.text):
+            nxt = checks.same_origin_path(base_url + sp, imp, origin_host)
+            if nxt and nxt not in scripts and nxt not in script_queue:
+                script_queue.append(nxt)
 
     # --- headers, cookies, CORS ------------------------------------------------------------------
     phase(2)
@@ -427,8 +485,10 @@ async def _attack(run: AttackRun, target: Target, p: Prober, first: Resp, phase,
                     "low",
                     action,
                     f"POST form with fields: {', '.join(form.inputs[:6]) or '(none)'}",
-                    "If this form relies on a login cookie, another website can submit it on a user's behalf.",
-                    "Add a CSRF token (csurf, Django's {% csrf_token %}, SameSite=Lax cookies) to state-changing forms.",
+                    "If this form relies on a login cookie, another website can submit it on a "
+                    "user's behalf.",
+                    "Add a CSRF token (csurf, Django's {% csrf_token %}, SameSite=Lax cookies) to "
+                    "state-changing forms.",
                     "A01 Broken Access Control",
                     confidence="low",
                 )
@@ -475,8 +535,10 @@ async def _attack(run: AttackRun, target: Target, p: Prober, first: Resp, phase,
                     "medium",
                     path,
                     "Directory index page",
-                    "Anyone can browse every file in this folder, including ones you didn't mean to share.",
-                    "Turn off directory listing (Express: don't use serve-index; nginx: autoindex off).",
+                    "Anyone can browse every file in this folder, including ones you didn't mean "
+                    "to share.",
+                    "Turn off directory listing (Express: don't use serve-index; nginx: autoindex "
+                    "off).",
                     "A05 Security Misconfiguration",
                 )
             )
@@ -631,11 +693,13 @@ async def _attack(run: AttackRun, target: Target, p: Prober, first: Resp, phase,
                     "A03 Injection",
                 )
             )
-        # Reflected XSS
+        # Reflected XSS: the marker lands as raw HTML, or breaks out of an attribute it sits in.
         marker = f"vsx{nonce}"
-        payload = f"{marker}<b>\"'"
+        payload = f"{marker}<b> {marker}q=\"'"
         r = await p.fetch(_with_param(path, name, payload))
-        if r is not None and r.is_html and f"{marker}<b>" in r.text:
+        reflected_tag = r is not None and r.is_html and f"{marker}<b>" in r.text
+        reflected_attr = r is not None and r.is_html and checks.xss_in_attribute(r.text, marker)
+        if reflected_tag or reflected_attr:
             run.add(
                 Finding(
                     "xss-reflected",
@@ -643,7 +707,8 @@ async def _attack(run: AttackRun, target: Target, p: Prober, first: Resp, phase,
                     "high",
                     _with_param(path, name, payload),
                     checks._around(r.text, r.text.find(marker), r.text.find(marker) + 20),
-                    f"Whatever is put in '{name}' is written into the page as raw HTML, so a link can "
+                    f"Whatever is put in '{name}' is written into the page as raw HTML, so a link "
+                    f"can "
                     "run attacker JavaScript in your users' browsers.",
                     "Escape output (React does this unless you use dangerouslySetInnerHTML; in "
                     "templates don't use |safe / {!! !!}).",
@@ -660,7 +725,8 @@ async def _attack(run: AttackRun, target: Target, p: Prober, first: Resp, phase,
                     "critical",
                     _with_param(path, name, "vs{{1337*1337}}"),
                     "1337*1337 was calculated: vs1787569",
-                    f"The server runs '{name}' as template code. That usually means an attacker can "
+                    f"The server runs '{name}' as template code. That usually means an attacker "
+                    f"can "
                     "run any code on the server.",
                     "Never pass user input to render_template_string / Template(); pass it as a "
                     "variable to a fixed template.",
@@ -684,9 +750,11 @@ async def _attack(run: AttackRun, target: Target, p: Prober, first: Resp, phase,
                             "critical",
                             _with_param(path, name, payload),
                             checks._around(r.text, hit.start(), hit.end()),
-                            f"'{name}' is used as a file path, and ../ lets anyone read any file on "
+                            f"'{name}' is used as a file path, and ../ lets anyone read any file "
+                            f"on "
                             "the computer (passwords, keys, .env).",
-                            "Only accept a file name from a fixed list, or resolve the path and check it "
+                            "Only accept a file name from a fixed list, or resolve the path and "
+                            "check it "
                             "stays inside the allowed folder.",
                             "A01 Broken Access Control",
                         )
@@ -708,7 +776,8 @@ async def _attack(run: AttackRun, target: Target, p: Prober, first: Resp, phase,
                         "medium",
                         _with_param(path, name, REDIRECT_TARGET),
                         f"Location: {loc}",
-                        f"'{name}' sends users to any website, which makes phishing links that start "
+                        f"'{name}' sends users to any website, which makes phishing links that "
+                        f"start "
                         "with your domain.",
                         "Only redirect to relative paths or to a list of your own URLs.",
                         "A01 Broken Access Control",
@@ -757,7 +826,8 @@ async def _attack(run: AttackRun, target: Target, p: Prober, first: Resp, phase,
                     "medium",
                     path,
                     trace,
-                    "Crash details reveal file paths, library versions and code, which helps attackers "
+                    "Crash details reveal file paths, library versions and code, which helps "
+                    "attackers "
                     "find the next bug.",
                     "Catch errors and return a plain message; turn off debug mode "
                     "(NODE_ENV=production, DEBUG=False, app.debug = False).",
@@ -815,4 +885,52 @@ async def _attack(run: AttackRun, target: Target, p: Prober, first: Resp, phase,
                 continue
             for f in checks.api_data_findings(api, doc):
                 run.add(f)
+
+    # --- login --------------------------------------------------------------------------------
+    phase(9)
+    if not late():
+        await _attack_login(run, p, pages, post_forms, api_list, test_user, test_password)
     run.phase_index = len(PHASES)
+
+
+async def _attack_login(
+    run: AttackRun,
+    p: Prober,
+    pages: dict[str, Resp],
+    post_forms: list[tuple[str, checks.Form]],
+    api_list: list[str],
+    test_user: str,
+    test_password: str,
+) -> None:
+    """Find the sign-in (a form, else one named in the app's code) and test it."""
+    from app.network.attack import login as login_mod
+
+    found: login_mod.Login | None = None
+    page_cookies = ""
+    for action, form in post_forms:
+        if (candidate := login_mod.from_form(action, action, form)) is not None:
+            found = candidate
+            # Carry the cookies the form's page set (CSRF token cookies, etc.).
+            page_resp = pages.get(candidate.page)
+            if page_resp is not None:
+                page_cookies = "; ".join(
+                    raw.split(";", 1)[0] for raw in page_resp.headers.get_list("set-cookie")
+                )
+            break
+    if found is None:
+        found = await login_mod.from_api(p.fetch, api_list)
+    if found is None:
+        return
+
+    # If the owner gave a real test account, a successful login with it proves the signal works
+    # and lets the brute-force check run from a real baseline instead of guesses alone.
+    known_user = test_user or None
+    if test_user and test_password:
+        failed = await found.submit(p.fetch, "vibescan-nobody@example.com", "vibescan-wrong")
+        ok = await found.submit(p.fetch, test_user, test_password)
+        if failed is not None and login_mod.got_in(ok, failed):
+            run.notes.append(
+                "Signed in with the test account you gave, so the login checks are reliable."
+            )
+
+    await login_mod.test_login(found, p.fetch, run.add, page_cookies, known_user)

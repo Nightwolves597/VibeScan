@@ -225,3 +225,68 @@ def test_specs_endpoint(client, monkeypatch):
     assert doc["recommendation"]["model"] in (sysinfo.MODEL_7B, sysinfo.MODEL_SMALL)
     assert doc["pull"]["status"] == "idle"
     assert client.post("/api/system/models/pull", json={"model": "llama3:70b"}).status_code == 400
+
+
+def _weak_login_app():
+    """An app whose login is broken every way: SQL bypass, a default password, no rate limit."""
+    from fastapi import FastAPI
+    from fastapi.responses import HTMLResponse, JSONResponse
+
+    app = FastAPI()
+    users = {"admin": "admin"}  # a default password
+    FORM = (
+        '<form method="post" action="/login">'
+        '<input name="email"><input name="password" type="password"></form>'
+    )
+
+    @app.get("/", response_class=HTMLResponse)
+    def home():
+        return f"<a href='/login'>in</a>{FORM}"
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_page():
+        return FORM
+
+    @app.post("/login")
+    async def login(request: Request):
+        body = (await request.body()).decode()
+        from urllib.parse import parse_qs
+
+        form = parse_qs(body)
+        user = form.get("email", [""])[0]
+        pw = form.get("password", [""])[0]
+        # The classic bug: user input concatenated into SQL, so ' OR '1'='1 logs in.
+        if "'" in user and "OR" in user.upper():
+            return JSONResponse({"token": "abc123", "role": "admin"})
+        if users.get(user) == pw:
+            return JSONResponse({"token": "abc123"})
+        return JSONResponse({"error": "invalid"}, status_code=401)
+
+    return app
+
+
+def test_login_attacks(serve):
+    port = serve(_weak_login_app())
+    run = AttackRun(id="t", target="x", started_at=time.time())
+    asyncio.run(run_attack(run, parse_target(f"http://127.0.0.1:{port}"), deadline_s=60))
+    found = {f.check for f in run.findings.values()}
+    assert "login-bypass" in found, found
+    assert "login-default" in found, found
+    assert "login-no-limit" in found, found
+    assert run.status == "done"
+
+
+def test_findings_collapse_and_fix_prompt():
+    run = AttackRun(id="t", target="x", started_at=time.time())
+    from app.network.attack.checks import Finding
+
+    run.add(Finding("sqli", "SQL injection", "critical", "/a?id=1", "e", "d", "f"))
+    run.add(Finding("sqli", "SQL injection", "critical", "/b?id=1", "e", "d", "f"))
+    assert len(run.findings) == 1
+    only = next(iter(run.findings.values()))
+    assert only.also == ["/b?id=1"]
+    doc = run.to_json()  # not done yet
+    assert doc["fix_prompt"] is None
+    run.status = "done"
+    prompt = run.to_json()["fix_prompt"]
+    assert "SQL injection" in prompt and "/a?id=1" in prompt and "/b?id=1" in prompt

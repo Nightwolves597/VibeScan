@@ -44,9 +44,14 @@ class AttackPage extends ConsumerStatefulWidget {
 
 class _AttackPageState extends ConsumerState<AttackPage> {
   final _url = TextEditingController(text: 'http://localhost:3000');
+  final _testUser = TextEditingController();
+  final _testPassword = TextEditingController();
   bool _confirmed = false;
   bool _starting = false;
+  bool _showLogin = false;
+  bool _manual = false; // the "enter an address myself" row is open
   String? _error;
+  String? _busyUrl; // the app whose Scan button is spinning
   List<Map<String, Object?>>? _targets;
   List<Map<String, Object?>>? _history;
 
@@ -61,6 +66,8 @@ class _AttackPageState extends ConsumerState<AttackPage> {
   @override
   void dispose() {
     _url.dispose();
+    _testUser.dispose();
+    _testPassword.dispose();
     super.dispose();
   }
 
@@ -79,12 +86,15 @@ class _AttackPageState extends ConsumerState<AttackPage> {
     }
   }
 
-  Future<void> _start() async {
-    if (!_confirmed) {
+  /// Start an attack on [url]. A detected app is clearly the user's own, so picking one counts
+  /// as the confirmation; the manual box still asks for it.
+  Future<void> _start(String url, {bool owned = false}) async {
+    url = url.trim();
+    if (!owned && !_confirmed) {
       setState(() => _error = 'Tick the box to confirm this is your own app.');
       return;
     }
-    if (_url.text.trim().isEmpty) {
+    if (url.isEmpty) {
       setState(
         () => _error =
             'Enter the address of your app, for example http://localhost:3000',
@@ -93,26 +103,36 @@ class _AttackPageState extends ConsumerState<AttackPage> {
     }
     setState(() {
       _starting = true;
+      _busyUrl = url;
       _error = null;
     });
     try {
-      final run = await _api.startAttack(_url.text.trim());
+      final run = await _api.startAttack(
+        url,
+        testUser: _testUser.text.trim(),
+        testPassword: _testPassword.text,
+      );
       if (mounted) context.go(attackRoute(str(run['id'])));
     } on ApiException catch (e) {
       setState(
         () => _error = e.hint.isEmpty ? e.message : '${e.message} ${e.hint}',
       );
     } finally {
-      if (mounted) setState(() => _starting = false);
+      if (mounted) {
+        setState(() {
+          _starting = false;
+          _busyUrl = null;
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final c = VsColors.of(context);
-    final targets = (_targets ?? const [])
-        .where((t) => t['own'] == null)
-        .toList();
+    final all = (_targets ?? const []).where((t) => t['own'] == null).toList();
+    final webApps = all.where((t) => t['is_web'] == true).toList();
+    final others = all.where((t) => t['is_web'] != true).toList();
     return Scaffold(
       body: SafeArea(
         child: Align(
@@ -139,76 +159,104 @@ class _AttackPageState extends ConsumerState<AttackPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Which app?',
-                        style: VsText.heading.copyWith(color: c.label),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Pick an app to attack',
+                              style: VsText.heading.copyWith(color: c.label),
+                            ),
+                          ),
+                          IconButton(
+                            key: const Key('attack-rescan'),
+                            tooltip: 'Look again',
+                            onPressed: _targets == null
+                                ? null
+                                : () {
+                                    setState(() => _targets = null);
+                                    _refresh();
+                                  },
+                            icon: const Icon(Icons.refresh),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 12),
-                      if (_targets == null)
-                        const LinearProgressIndicator()
-                      else if (targets.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      if (_targets == null) ...[
+                        const LinearProgressIndicator(),
+                        const SizedBox(height: 8),
                         Text(
-                          'Apps running on this computer:',
+                          'Looking for apps running on this computer…',
                           style: VsText.caption.copyWith(
                             color: c.secondaryLabel,
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final t in targets.take(12))
-                              ChoiceChip(
-                                key: Key('target-${intOf(t['port'])}'),
-                                selected: _url.text == str(t['url']),
-                                onSelected: (_) => setState(() {
-                                  _url.text = str(t['url']);
-                                  _error = null;
-                                }),
-                                avatar: const Icon(
-                                  Icons.lan_outlined,
-                                  size: 16,
+                      ] else if (webApps.isEmpty && others.isEmpty)
+                        Text(
+                          'No running app found. Start your app first (for example npm run dev), '
+                          'then tap refresh. Or enter its address below.',
+                          style: VsText.body.copyWith(color: c.secondaryLabel),
+                        )
+                      else ...[
+                        for (final t in webApps)
+                          _TargetCard(
+                            target: t,
+                            busy: _busyUrl == str(t['url']),
+                            disabled: _starting,
+                            onScan: () => _start(str(t['url']), owned: true),
+                          ),
+                        if (others.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Other things listening (probably not a website):',
+                            style: VsText.caption.copyWith(
+                              color: c.secondaryLabel,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final t in others.take(10))
+                                ActionChip(
+                                  key: Key('target-${intOf(t['port'])}'),
+                                  avatar: const Icon(Icons.lan_outlined, size: 16),
+                                  label: Text(
+                                    ':${intOf(t['port'])}'
+                                    '${t['process'] is String ? '  ${str(t['process'])}' : ''}',
+                                  ),
+                                  onPressed: _starting
+                                      ? null
+                                      : () => _start(str(t['url']), owned: true),
                                 ),
-                                label: Text(
-                                  ':${intOf(t['port'])}'
-                                  '${t['process'] is String ? '  ${str(t['process'])}' : ''}',
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
+                            ],
+                          ),
+                        ],
                       ],
-                      TextField(
-                        key: const Key('attack-url'),
-                        controller: _url,
-                        onChanged: (_) => setState(() => _error = null),
-                        onSubmitted: (_) => _start(),
-                        decoration: const InputDecoration(
-                          labelText: 'Address of your app',
-                          hintText: 'http://localhost:3000',
-                          prefixIcon: Icon(Icons.link),
-                          border: OutlineInputBorder(),
-                          helperText: 'Only localhost / 127.0.0.1 addresses. VibeScan won\'t attack other servers.',
-                        ),
+                      const SizedBox(height: 12),
+                      _LoginFields(
+                        show: _showLogin,
+                        user: _testUser,
+                        password: _testPassword,
+                        onToggle: () =>
+                            setState(() => _showLogin = !_showLogin),
                       ),
-                      const SizedBox(height: 8),
-                      CheckboxListTile(
-                        key: const Key('attack-confirm'),
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        value: _confirmed,
-                        onChanged: (v) => setState(() {
-                          _confirmed = v ?? false;
+                      const SizedBox(height: 4),
+                      _ManualAddress(
+                        open: _manual,
+                        url: _url,
+                        confirmed: _confirmed,
+                        starting: _starting,
+                        busy: _busyUrl == _url.text.trim(),
+                        onToggle: () => setState(() => _manual = !_manual),
+                        onConfirm: (v) => setState(() {
+                          _confirmed = v;
                           _error = null;
                         }),
-                        title: Text(
-                          'This is my own app and I want to test it',
-                          style: VsText.body.copyWith(color: c.label),
-                        ),
+                        onStart: () => _start(_url.text),
                       ),
                       if (_error != null) ...[
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 8),
                         Text(
                           _error!,
                           style: VsText.secondary.copyWith(
@@ -216,21 +264,6 @@ class _AttackPageState extends ConsumerState<AttackPage> {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
-                        key: const Key('attack-start'),
-                        onPressed: _starting ? null : _start,
-                        icon: _starting
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.gps_fixed),
-                        label: const Text('Start attack'),
-                      ),
                     ],
                   ),
                 ),
@@ -266,6 +299,266 @@ class _AttackPageState extends ConsumerState<AttackPage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// One detected web app: its name/title and framework, with a one-tap Scan button.
+class _TargetCard extends StatelessWidget {
+  const _TargetCard({
+    required this.target,
+    required this.busy,
+    required this.disabled,
+    required this.onScan,
+  });
+
+  final Map<String, Object?> target;
+  final bool busy;
+  final bool disabled;
+  final VoidCallback onScan;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = VsColors.of(context);
+    final title = str(target['title']);
+    final framework = str(target['framework_name']);
+    final port = intOf(target['port']);
+    final name = title.isNotEmpty ? title : 'App on port $port';
+    final subtitle = [
+      str(target['url']),
+      if (framework.isNotEmpty) framework,
+    ].join('  ·  ');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: c.surface,
+          border: Border.all(color: c.separator),
+          borderRadius: BorderRadius.circular(VsShapes.innerRadius),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+          child: Row(
+            children: [
+              Icon(Icons.public, color: c.tintText),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: VsText.body.copyWith(
+                        color: c.label,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: VsText.caption.copyWith(color: c.secondaryLabel),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                key: Key('attack-scan-$port'),
+                onPressed: disabled ? null : onScan,
+                icon: busy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.gps_fixed, size: 18),
+                label: const Text('Scan'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Optional test-account fields: with them, VibeScan can check the login properly.
+class _LoginFields extends StatelessWidget {
+  const _LoginFields({
+    required this.show,
+    required this.user,
+    required this.password,
+    required this.onToggle,
+  });
+
+  final bool show;
+  final TextEditingController user;
+  final TextEditingController password;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = VsColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          key: const Key('attack-login-toggle'),
+          onTap: onToggle,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              children: [
+                Icon(
+                  show ? Icons.expand_less : Icons.expand_more,
+                  size: 20,
+                  color: c.secondaryLabel,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Add a test login (optional) — lets VibeScan test your sign-in page',
+                    style: VsText.body.copyWith(color: c.label),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (show) ...[
+          const SizedBox(height: 8),
+          Text(
+            'A throwaway account on your app. VibeScan tries common passwords and injection '
+            'tricks against the login; nothing is created or deleted.',
+            style: VsText.caption.copyWith(color: c.secondaryLabel),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('attack-test-user'),
+                  controller: user,
+                  decoration: const InputDecoration(
+                    labelText: 'Username or email',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  key: const Key('attack-test-password'),
+                  controller: password,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Password',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// The "enter an address myself" fallback, with the ownership confirmation.
+class _ManualAddress extends StatelessWidget {
+  const _ManualAddress({
+    required this.open,
+    required this.url,
+    required this.confirmed,
+    required this.starting,
+    required this.busy,
+    required this.onToggle,
+    required this.onConfirm,
+    required this.onStart,
+  });
+
+  final bool open;
+  final TextEditingController url;
+  final bool confirmed;
+  final bool starting;
+  final bool busy;
+  final VoidCallback onToggle;
+  final ValueChanged<bool> onConfirm;
+  final VoidCallback onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = VsColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          key: const Key('attack-manual-toggle'),
+          onTap: onToggle,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              children: [
+                Icon(
+                  open ? Icons.expand_less : Icons.expand_more,
+                  size: 20,
+                  color: c.secondaryLabel,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Not listed? Enter the address myself',
+                    style: VsText.body.copyWith(color: c.label),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (open) ...[
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('attack-url'),
+            controller: url,
+            onSubmitted: (_) => onStart(),
+            decoration: const InputDecoration(
+              labelText: 'Address of your app',
+              hintText: 'http://localhost:3000',
+              prefixIcon: Icon(Icons.link),
+              border: OutlineInputBorder(),
+              helperText:
+                  "Only localhost / 127.0.0.1 addresses. VibeScan won't attack other servers.",
+            ),
+          ),
+          CheckboxListTile(
+            key: const Key('attack-confirm'),
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: confirmed,
+            onChanged: (v) => onConfirm(v ?? false),
+            title: Text(
+              'This is my own app and I want to test it',
+              style: VsText.body.copyWith(color: c.label),
+            ),
+          ),
+          FilledButton.icon(
+            key: const Key('attack-start'),
+            onPressed: starting ? null : onStart,
+            icon: busy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.gps_fixed),
+            label: const Text('Start attack'),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -484,6 +777,14 @@ class _AttackRunPageState extends ConsumerState<AttackRunPage> {
                         _Progress(run: run)
                       else
                         _Summary(run: run),
+                      if (run['compared'] != null) ...[
+                        const SizedBox(height: 12),
+                        _CompareBanner(compared: asMap(run['compared'])),
+                      ],
+                      if (str(run['fix_prompt']).isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        _FixPrompt(prompt: str(run['fix_prompt'])),
+                      ],
                       for (final n
                           in (run['notes'] as List?)?.whereType<String>() ??
                               const <String>[]) ...[
@@ -897,6 +1198,117 @@ class _FindingCard extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A big, obvious button that copies a ready-made prompt for the user's AI coding tool.
+class _FixPrompt extends StatelessWidget {
+  const _FixPrompt({required this.prompt});
+
+  final String prompt;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = VsColors.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.tint.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(VsShapes.innerRadius),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Icon(Icons.auto_fix_high, color: c.tintText),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Fix these with your AI',
+                    style: VsText.body.copyWith(
+                      color: c.label,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    'Copy a prompt listing every problem, paste it into Claude, Cursor or '
+                    'Copilot, and let it fix your code.',
+                    style: VsText.caption.copyWith(color: c.secondaryLabel),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              key: const Key('attack-fix-prompt'),
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: prompt));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Fix prompt copied')),
+                  );
+                }
+              },
+              icon: const Icon(Icons.copy, size: 18),
+              label: const Text('Copy prompt'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What changed since the last attack on the same app.
+class _CompareBanner extends StatelessWidget {
+  const _CompareBanner({required this.compared});
+
+  final Map<String, Object?> compared;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = VsColors.of(context);
+    final fixed = (compared['fixed'] as List?)?.length ?? 0;
+    final added = (compared['new'] as List?)?.length ?? 0;
+    final still = intOf(compared['still']);
+    final previousGrade = str(compared['previous_grade']);
+    final parts = <String>[
+      if (fixed > 0) '$fixed fixed since last time',
+      if (added > 0) '$added new',
+      '$still still open',
+    ];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: fixed > 0 && added == 0 ? c.fixBackground : c.amberBackground,
+        borderRadius: BorderRadius.circular(VsShapes.innerRadius),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Icon(
+              fixed > 0 && added == 0
+                  ? Icons.trending_up
+                  : Icons.compare_arrows,
+              size: 18,
+              color: fixed > 0 && added == 0 ? c.fixText : c.amberText,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Since your last scan${previousGrade.isNotEmpty ? ' (grade $previousGrade)' : ''}: '
+                '${parts.join(', ')}.',
+                style: VsText.secondary.copyWith(
+                  color: fixed > 0 && added == 0 ? c.fixText : c.amberText,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

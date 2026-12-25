@@ -31,6 +31,7 @@ class Finding:
     fix: str
     owasp: str = ""
     confidence: str = "high"  # "high" | "medium" | "low"
+    also: list[str] = field(default_factory=list)  # other places with the same problem
 
     def key(self) -> tuple[str, str]:
         return (self.check, self.url)
@@ -46,6 +47,7 @@ class Finding:
             "fix": self.fix,
             "owasp": self.owasp,
             "confidence": self.confidence,
+            "also": self.also[:20],
         }
 
 
@@ -58,6 +60,8 @@ class Form:
     method: str
     inputs: list[str]
     has_password: bool
+    values: dict[str, str] = field(default_factory=dict)  # what the page pre-filled
+    passwords: list[str] = field(default_factory=list)  # names of the password boxes
 
 
 @dataclass
@@ -92,8 +96,10 @@ class _LinkParser(HTMLParser):
         elif tag in ("input", "textarea", "select") and self._form is not None:
             if a.get("name"):
                 self._form.inputs.append(a["name"])
+                self._form.values[a["name"]] = a.get("value", "")
             if a.get("type", "").lower() == "password":
                 self._form.has_password = True
+                self._form.passwords.append(a.get("name", ""))
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "form":
@@ -115,17 +121,52 @@ def has_password_field(text: str) -> bool:
 
 
 _API_PATH = re.compile(
-    r"""["'`](/(?:api|v1|v2|rest|graphql)(?:/[A-Za-z0-9_\-.~:@]*)*)(?:\?[^"'`\s]*)?["'`]"""
+    r"""["'`](/(?:api|v1|v2|rest|graphql)(?:/(?:[A-Za-z0-9_\-.~:@{}]|\$\{[^{}`]{1,80}\})*)*)"""
+    r"""(?:\?[^"'`\s]*)?["'`]"""
 )
+_PLACEHOLDER = re.compile(r"\$\{[^{}]*\}|\{[^{}/]*\}|(?<=/):[A-Za-z_]\w*")
+
+
+def fill_path(path: str) -> str:
+    """`/api/users/${id}`, `/users/{id}` and `/users/:id` with 1 where the value goes."""
+    return _PLACEHOLDER.sub("1", path)
 
 
 def api_paths(text: str) -> list[str]:
     seen: list[str] = []
     for m in _API_PATH.finditer(text[:2_000_000]):
-        path = m.group(1).rstrip("/") or "/"
-        if path not in seen and "${" not in path and len(path) < 200:
+        path = fill_path(m.group(1)).rstrip("/") or "/"
+        if path not in seen and not set(path) & set("${}:") and len(path) < 200:
             seen.append(path)
     return seen
+
+
+_IMPORT = re.compile(
+    r"""(?:\bfrom\s*|\bimport\s*\(?\s*)["']((?:\.{0,2}/)[^"'\s]+\.(?:[cm]?[jt]sx?|vue|svelte)"""
+    r"""(?:\?[^"'\s]*)?)["']"""
+)
+
+
+def script_imports(text: str) -> list[str]:
+    """Other scripts of the app that this one loads (dev servers send one file per module)."""
+    found = dict.fromkeys(m.group(1) for m in _IMPORT.finditer(text[:2_000_000]))
+    return [f for f in found if "node_modules" not in f and not f.startswith("/@")]
+
+
+_LOCAL_URL = re.compile(r"""\bhttps?://(?:localhost|127\.0\.0\.1):(\d{2,5})\b""")
+
+
+def local_ports(text: str) -> list[int]:
+    """Ports of other local servers the app talks to, usually its own back end."""
+    ports = (int(m.group(1)) for m in _LOCAL_URL.finditer(text[:2_000_000]))
+    return list(dict.fromkeys(p for p in ports if 0 < p < 65536))
+
+
+# Following these could log the tester out or change data, even with a plain GET.
+RISKY_PATH = re.compile(
+    r"(?i)(log-?_?out|sign-?_?out|delete|remove|destroy|cancel|unsubscribe|deactivate|reset|"
+    r"purge|wipe|clear|approve|reject|confirm|send|pay|checkout|refund|revoke|disable)"
+)
 
 
 def same_origin_path(base_url: str, ref: str, origin_host: str) -> str | None:
@@ -183,6 +224,12 @@ TRAVERSAL_HITS = re.compile(r"(root:[x*!]?:0:0:|\[fonts\]|for 16-bit app support
 def sql_error(text: str) -> str | None:
     m = SQL_ERRORS.search(text)
     return _around(text, m.start(), m.end()) if m else None
+
+
+def xss_in_attribute(text: str, marker: str) -> bool:
+    """The marker sits in a quoted attribute and its own quote closed it: `x="vsx" vsxq=..."`."""
+    m = re.escape(marker)
+    return bool(re.search(rf"""<[a-zA-Z][^<>]*=(?:"[^"<>]*{m}" {m}q=|'[^'<>]*{m}' {m}q=)""", text))
 
 
 def stack_trace(text: str) -> str | None:
@@ -514,7 +561,8 @@ def header_findings(url: str, headers: dict[str, str], *, html: bool, https: boo
                 "medium",
                 url,
                 "no X-Frame-Options or frame-ancestors",
-                "Another site can load your app in an invisible frame and trick users into clicking buttons.",
+                "Another site can load your app in an invisible frame and trick users into "
+                "clicking buttons.",
                 "Send X-Frame-Options: DENY or CSP frame-ancestors 'none'.",
                 "A05 Security Misconfiguration",
             )
@@ -540,7 +588,8 @@ def header_findings(url: str, headers: dict[str, str], *, html: bool, https: boo
                 "low",
                 url,
                 "header missing",
-                "Full URLs, including tokens in query strings, leak to other sites through the Referer header.",
+                "Full URLs, including tokens in query strings, leak to other sites through the "
+                "Referer header.",
                 "Send Referrer-Policy: strict-origin-when-cross-origin.",
                 "A05 Security Misconfiguration",
             )
@@ -569,7 +618,8 @@ def header_findings(url: str, headers: dict[str, str], *, html: bool, https: boo
                     url,
                     f"{name}: {value}",
                     "Version numbers tell attackers exactly which known bugs to try.",
-                    "Remove the header (Express: app.disable('x-powered-by'); nginx: server_tokens off).",
+                    "Remove the header (Express: app.disable('x-powered-by'); nginx: "
+                    "server_tokens off).",
                     "A05 Security Misconfiguration",
                 )
             )
@@ -644,9 +694,11 @@ def cors_finding(url: str, headers: dict[str, str]) -> Finding | None:
             url,
             f"Access-Control-Allow-Origin: {allow}"
             + ("; Access-Control-Allow-Credentials: true" if creds else ""),
-            "Your app echoes back whatever Origin it gets, so any website a user visits can call your "
+            "Your app echoes back whatever Origin it gets, so any website a user visits can call "
+            "your "
             "API" + (" as that user and read the replies." if creds else " and read the replies."),
-            "Allow only your own front-end origins (a fixed list), never reflect the Origin header.",
+            "Allow only your own front-end origins (a fixed list), never reflect the Origin "
+            "header.",
             "A01 Broken Access Control",
         )
     if allow == "null":
@@ -656,7 +708,8 @@ def cors_finding(url: str, headers: dict[str, str]) -> Finding | None:
             "medium",
             url,
             "Access-Control-Allow-Origin: null",
-            "Sandboxed iframes and local files send Origin: null, so attackers can use them to call your API.",
+            "Sandboxed iframes and local files send Origin: null, so attackers can use them to "
+            "call your API.",
             "Remove 'null' from allowed origins.",
             "A01 Broken Access Control",
         )
@@ -752,9 +805,11 @@ def secret_findings(url: str, text: str) -> list[Finding]:
                     severity,
                     url,
                     mask(value),
-                    "This file is sent to every browser that opens your app, so anyone can copy the key "
+                    "This file is sent to every browser that opens your app, so anyone can copy "
+                    "the key "
                     "and use it (and run up your bill or read your data).",
-                    "Move the call that needs this key to your server, keep the key in a server-side "
+                    "Move the call that needs this key to your server, keep the key in a "
+                    "server-side "
                     "environment variable, and revoke/rotate this key now.",
                     "A02 Cryptographic Failures",
                 )
@@ -775,7 +830,8 @@ def secret_findings(url: str, text: str) -> list[Finding]:
                     mask(token),
                     "The service_role key bypasses Row Level Security: anyone can read, change or "
                     "delete every row in your database.",
-                    "Use only the anon key in the browser; keep service_role on the server and rotate it in Supabase.",
+                    "Use only the anon key in the browser; keep service_role on the server and "
+                    "rotate it in Supabase.",
                     "A01 Broken Access Control",
                 )
             )
