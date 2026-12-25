@@ -15,6 +15,7 @@ import '../../core/theme/vs_text.dart';
 import '../../core/widgets.dart';
 import '../machine/machine_api.dart';
 import '../machine/tile_panel.dart';
+import 'honeypot_alerts.dart';
 import 'honeypot_api.dart';
 import 'website_trap.dart';
 
@@ -127,6 +128,9 @@ class _HoneypotPageState extends ConsumerState<HoneypotPage> {
     super.initState();
     _load();
     _timer = Timer.periodic(const Duration(seconds: 3), (_) => _load());
+    // Using this tab is the moment to ask whether we may pop a desktop alert
+    // when a honeypot is attacked. The shell clears the badge on navigation.
+    askHoneypotNotifyPermission();
   }
 
   @override

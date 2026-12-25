@@ -129,6 +129,9 @@ void main() {
     expect(find.textContaining('1 brute-forcing'), findsOneWidget);
 
     await pick(tester, 'honeypot-option-ssh-let_in', 'After 3 tries');
+    // Response now lives under "More options".
+    await tester.tap(find.byKey(const Key('honeypot-advanced-toggle')));
+    await tester.pumpAndSettle();
     await pick(tester, 'honeypot-response', 'Block them for an hour');
     await pick(
       tester,

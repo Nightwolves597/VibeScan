@@ -8,6 +8,7 @@ import 'package:vibescan_frontend/app.dart';
 import 'package:vibescan_frontend/core/api_client.dart';
 import 'package:vibescan_frontend/core/models.dart';
 import 'package:vibescan_frontend/core/providers.dart';
+import 'package:vibescan_frontend/features/honeypot/honeypot_alerts.dart';
 import 'package:vibescan_frontend/features/dashboard/dashboard_page.dart';
 import 'package:vibescan_frontend/features/scan_progress/scan_page.dart';
 
@@ -31,6 +32,8 @@ Widget app(String initialLocation, WidgetTester tester) {
     retry: (_, _) => null,
     overrides: [
       apiClientProvider.overrideWithValue(apiWith(neverCalled)),
+      // Keep the background honeypot watcher idle so it makes no HTTP call.
+      honeypotWatchIntervalProvider.overrideWithValue(Duration.zero),
       healthProvider.overrideWith((ref) async => fakeHealth()),
       scansProvider.overrideWith((ref) async => <ScanSummary>[]),
       projectsProvider.overrideWith((ref) async => <Project>[]),

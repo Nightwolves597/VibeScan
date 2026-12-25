@@ -9,6 +9,14 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:vibescan_frontend/core/api_client.dart';
 import 'package:vibescan_frontend/core/theme.dart';
+import 'package:vibescan_frontend/features/honeypot/honeypot_alerts.dart';
+
+/// Keeps the background honeypot watcher idle in tests so mounting the shell
+/// starts no live poll or timer. A test that wants it live overrides the
+/// interval itself (and drops this).
+final kQuietHoneypotWatch = honeypotWatchIntervalProvider.overrideWithValue(
+  Duration.zero,
+);
 
 /// A route whose page is just `Scaffold(body: Text(label))`.
 GoRoute stubRoute(String path, String label) {
@@ -80,7 +88,7 @@ Future<GoRouter> pumpRouted(
   await tester.pumpWidget(
     ProviderScope(
       retry: (_, _) => null,
-      overrides: overrides,
+      overrides: [kQuietHoneypotWatch, ...overrides],
       child: MaterialApp.router(
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),
@@ -98,6 +106,7 @@ Future<GoRouter> pumpRouted(
 Widget host(Widget child, {ThemeMode themeMode = ThemeMode.light}) {
   return ProviderScope(
     retry: (_, _) => null,
+    overrides: [kQuietHoneypotWatch],
     child: MaterialApp(
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
@@ -120,7 +129,7 @@ Future<void> pumpHost(
   await tester.pumpWidget(
     ProviderScope(
       retry: (_, _) => null,
-      overrides: overrides,
+      overrides: [kQuietHoneypotWatch, ...overrides],
       child: MaterialApp(
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),

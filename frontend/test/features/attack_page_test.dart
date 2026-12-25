@@ -62,7 +62,7 @@ final Map<String, Object?> doneRun = {
 
 void main() {
   testWidgets(
-    'picks a detected app, needs the confirmation, then starts the attack',
+    'one tap on a detected app starts the attack; manual entry needs the box',
     (tester) async {
       final log = <http.Request>[];
       final api = apiWith(
@@ -76,6 +76,10 @@ void main() {
                   'process': 'node.exe',
                   'url': 'http://localhost:5173',
                   'own': null,
+                  'is_web': true,
+                  'title': 'My Shop',
+                  'framework': 'vite',
+                  'framework_name': 'Vite',
                 },
                 {
                   'port': 8000,
@@ -111,38 +115,82 @@ void main() {
         height: 2600,
       );
       await tester.pump();
-      expect(find.byKey(const Key('target-5173')), findsOneWidget);
-      expect(
-        find.byKey(const Key('target-8000')),
-        findsNothing,
-      ); // VibeScan itself is hidden
+      // The detected app shows as a one-click card; VibeScan itself is hidden.
+      expect(find.byKey(const Key('attack-scan-5173')), findsOneWidget);
+      expect(find.text('My Shop'), findsOneWidget);
+      expect(find.byKey(const Key('attack-scan-8000')), findsNothing);
       expect(
         find.text('http://localhost:3000/'),
         findsOneWidget,
       ); // history row
 
-      await tester.tap(find.byKey(const Key('target-5173')));
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('attack-start')));
-      await tester.pump();
-      expect(
-        find.textContaining('confirm this is your own app'),
-        findsOneWidget,
-      );
-      expect(log.where((r) => r.method == 'POST'), isEmpty);
-
-      await tester.tap(find.byKey(const Key('attack-confirm')));
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('attack-start')));
+      // Picking the detected app is the consent: it starts right away.
+      await tester.tap(find.byKey(const Key('attack-scan-5173')));
       await tester.pumpAndSettle();
       final post = log.lastWhere((r) => r.method == 'POST');
       expect(jsonDecode(post.body), {
         'url': 'http://localhost:5173',
         'confirm_own_app': true,
+        'test_user': '',
+        'test_password': '',
       });
       expect(locationOf(router), '/attack/r2');
     },
   );
+
+  testWidgets('manual address needs the confirmation box before it starts', (
+    tester,
+  ) async {
+    final log = <http.Request>[];
+    final api = apiWith(
+      MockClient((req) async {
+        log.add(req);
+        if (req.url.path == '/api/attack/targets') {
+          return j({'items': <Object?>[]});
+        }
+        if (req.url.path == '/api/attack' && req.method == 'GET') {
+          return j({'items': <Object?>[]});
+        }
+        if (req.url.path == '/api/attack' && req.method == 'POST') {
+          return j({'id': 'r9', 'status': 'running'}, 202);
+        }
+        return j(doneRun);
+      }),
+    );
+    final router = await pumpRouted(
+      tester,
+      initial: '/attack',
+      routes: [
+        GoRoute(path: '/attack', builder: (_, _) => const AttackPage()),
+        GoRoute(
+          path: '/attack/:id',
+          builder: (_, s) => Text('run ${s.pathParameters['id']}'),
+        ),
+      ],
+      overrides: [apiClientProvider.overrideWithValue(api)],
+      height: 2600,
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('attack-manual-toggle')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('attack-url')),
+      'http://localhost:4000',
+    );
+    await tester.tap(find.byKey(const Key('attack-start')));
+    await tester.pump();
+    expect(find.textContaining('confirm this is your own app'), findsOneWidget);
+    expect(log.where((r) => r.method == 'POST'), isEmpty);
+
+    await tester.tap(find.byKey(const Key('attack-confirm')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('attack-start')));
+    await tester.pumpAndSettle();
+    final post = log.lastWhere((r) => r.method == 'POST');
+    expect((jsonDecode(post.body) as Map)['url'], 'http://localhost:4000');
+    expect(locationOf(router), '/attack/r9');
+  });
 
   testWidgets(
     'a finished attack shows the grade, notes and findings with fixes',
