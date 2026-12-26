@@ -13,10 +13,11 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from app.api.deps import SettingsDep
+from app.config import Settings
 from app.errors import ApiError
 from app.network import local
 from app.network.attack import discover, report
@@ -65,8 +66,21 @@ class AttackIn(BaseModel):
     test_password: str = Field(default="", max_length=200)
 
 
+def _on_real_port(request: Request, settings: Settings) -> Settings:
+    """Settings with the port this server really listens on.
+
+    The run scripts take the first free port in 8000-8010 without telling the settings, so
+    settings.port can name somebody else's app while VibeScan itself looks like a target.
+    """
+    server = request.scope.get("server")
+    if not server or not server[1]:
+        return settings
+    return settings.model_copy(update={"port": server[1]})
+
+
 @router.get("/api/attack/targets")
-async def attack_targets(settings: SettingsDep) -> dict[str, Any]:
+async def attack_targets(request: Request, settings: SettingsDep) -> dict[str, Any]:
+    settings = _on_real_port(request, settings)
     view = await asyncio.to_thread(local.local_view, settings)
     rows: dict[int, dict[str, Any]] = {}
     for listener in view.listeners:
@@ -114,7 +128,9 @@ async def attack_targets(settings: SettingsDep) -> dict[str, Any]:
 
 
 @router.post("/api/attack", status_code=202)
-async def start_attack(body: AttackIn, settings: SettingsDep) -> dict[str, Any]:
+async def start_attack(
+    body: AttackIn, request: Request, settings: SettingsDep
+) -> dict[str, Any]:
     try:
         target = parse_target(body.url)
     except TargetError as exc:
@@ -126,7 +142,7 @@ async def start_attack(body: AttackIn, settings: SettingsDep) -> dict[str, Any]:
             "Confirm that this is your own app.",
             "Tick the box that says the app is yours. Only attack apps you own.",
         )
-    own = local.own_label(target.port, settings)
+    own = local.own_label(target.port, _on_real_port(request, settings))
     if own:
         raise ApiError(
             400,

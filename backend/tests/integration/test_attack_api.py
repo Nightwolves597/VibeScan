@@ -216,6 +216,27 @@ def test_attack_targets_lists_listeners(client):
     assert isinstance(r.json()["items"], list)
 
 
+def test_targets_hides_vibescan_on_its_real_port(client, monkeypatch):
+    # The run scripts bind the first free port in 8000-8010, which settings.port may not know.
+    # The picker must still recognise VibeScan's own port (the request's server port) and tag it,
+    # so the UI hides it instead of offering to attack VibeScan itself.
+    from app.network import local
+    from app.network.local import LocalView
+    from app.network.observations import Listener
+
+    own_port = 80  # the TestClient serves on http://127.0.0.1 (port 80)
+    view = LocalView(
+        lan=(),
+        listeners=(Listener("127.0.0.1", own_port, 1234, "python", "loopback", None),),
+        listeners_source="psutil",
+    )
+    monkeypatch.setattr(local, "local_view", lambda settings: view)
+    rows = client.get("/api/attack/targets").json()["items"]
+    mine = next(r for r in rows if r["port"] == own_port)
+    assert mine["own"]  # tagged as ours, so the UI hides it
+    assert not mine.get("is_web")  # and we do not probe our own service
+
+
 def test_specs_endpoint(client, monkeypatch):
     monkeypatch.setattr(sysinfo, "read_gpus", lambda ram: [])
     r = client.get("/api/system/specs")
