@@ -158,4 +158,9 @@ async def probe_ollama(url: str) -> dict:
     names = [name for name in (_local_model_name(e) for e in entries) if name]
     result["models"] = names
     result["model"] = next((tag for tag in ALLOWED_MODELS if tag in names), None)
+    sizes = {
+        _local_model_name(e): e["size"] for e in entries if isinstance(e, dict) and "size" in e
+    }
+    if sizes:  # which other model to pick depends on what fits this PC
+        result["sizes"] = sizes
     return result

@@ -14,7 +14,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.capabilities import ALLOWED_MODELS
+from app.ai.models import normalize_server
 from app.findings.categories import REAL_CATEGORIES
 from app.findings.statuses import FINDING_STATUSES as FINDING_STATUSES  # re-export
 from app.textcheck import has_forbidden_controls
@@ -35,7 +35,8 @@ AiPhase = Literal["ai_warmup", "ai_triage", "ai_review"]
 ScannerRunStatus = Literal["ran", "partial", "skipped"]
 HookStatusOut = Literal["ok", "failed", "cancelled", "skipped"]
 DISPLAY_NAME_MAX = 40
-# Settings fields that PATCH may omit but never null (only model_tag can be reset to null).
+MODEL_NAME_MAX = 200
+# Settings fields that PATCH may omit but never null (model_tag and ai_server can be reset).
 _NON_NULLABLE_PATCH_FIELDS = (
     "ai_force_cpu",
     "allow_dns_live",
@@ -142,6 +143,7 @@ class OllamaStatusOut(BaseModel):
     version_ok: bool | None = None
     ai_ready: bool = False
     ai_reason: str | None = None
+    server: str | None = None  # the OpenAI-style server in use instead of Ollama
 
 
 class ToolStatusOut(BaseModel):
@@ -177,6 +179,7 @@ class CategoryOut(BaseModel):
 
 class SettingsOut(BaseModel):
     model_tag: str | None
+    ai_server: str | None = None
     ai_force_cpu: bool
     allow_dns_live: bool
     ai_time_budget_min: int
@@ -193,6 +196,7 @@ class SettingsPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     model_tag: str | None = None
+    ai_server: str | None = None
     ai_force_cpu: StrictBool | None = None
     allow_dns_live: StrictBool | None = None
     ai_time_budget_min: StrictInt | None = Field(default=None, ge=1, le=120)
@@ -204,10 +208,17 @@ class SettingsPatch(BaseModel):
 
     @field_validator("model_tag")
     @classmethod
-    def _allow_listed(cls, value: str | None) -> str | None:
-        if value is not None and value not in ALLOWED_MODELS:
-            raise ValueError(f"model_tag must be null or one of: {', '.join(ALLOWED_MODELS)}")
+    def _clean_model(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.strip() or len(value) > MODEL_NAME_MAX or has_forbidden_controls(value):
+            raise ValueError("model_tag must be null or the name of a model")
         return value
+
+    @field_validator("ai_server")
+    @classmethod
+    def _server_is_local(cls, value: str | None) -> str | None:
+        return None if value is None else normalize_server(value)
 
     @field_validator("display_name")
     @classmethod

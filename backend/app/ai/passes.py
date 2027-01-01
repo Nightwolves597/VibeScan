@@ -25,6 +25,7 @@ from app.ai.budget import (
     boosted,
     ema,
     est_s,
+    for_model,
     measured_speeds,
     review_num_predict,
     triage_num_predict,
@@ -67,8 +68,10 @@ _WHY = {
     "invalid_json": "the answer was not usable",
     "schema_error": "the answer was not usable",
     "tool_calls": "the model asked to use a tool",
-    "http_error": "Ollama reported an error",
-    "connect_error": "the connection to Ollama dropped",
+    "http_error": "the AI app reported an error",
+    "context_too_small": "the model's context length is too small; set it to 8192 in your AI app",
+    "needs_key": "the AI app asks for an API key",
+    "connect_error": "the connection to the AI app dropped",
 }
 
 Kind = Literal["triage", "review"]
@@ -358,7 +361,7 @@ class _ReviewPrep:
 def _extras_allowed(pc: PassContext, unit: ReviewUnit) -> int:
     if not unit.extras:
         return 0
-    return max(0, min(EXTRAS_PER_CALL[pc.model], pc.suggestions_left))
+    return max(0, min(for_model(EXTRAS_PER_CALL, pc.model), pc.suggestions_left))
 
 
 def _prepare_review(

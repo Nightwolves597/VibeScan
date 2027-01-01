@@ -47,15 +47,34 @@ def test_resolve_model_matrix(stored, installed, ram, expected):
     assert models.resolve_model(stored, installed, ram) == expected
 
 
-def test_installed_models_drop_cloud_remote_and_foreign_tags():
+def test_installed_models_drop_cloud_remote_and_embedding_tags():
     tags = [
         tag(MODEL_SMALL),
         tag(MODEL_7B, remote_model="qwen-cloud"),
         tag("qwen2.5-coder:7b-cloud"),
         {"name": "llama3:8b"},
+        {"name": "nomic-embed-text"},
+        {"name": "minilm", "details": {"family": "bert"}},
         "junk",
     ]
-    assert list(models.installed_models(tags)) == [MODEL_SMALL]
+    assert list(models.installed_models(tags)) == [MODEL_SMALL, "llama3:8b"]
+
+
+def test_without_vibescans_own_models_the_best_that_fits_is_used():
+    def pick(*sizes, ram=16):
+        installed = {name: {"size": int(gb * GIB)} for name, gb in sizes}
+        return models.resolve_model(None, installed, ram * GIB)
+
+    assert pick(("llama3:8b", 5), ("phi:3b", 2), ("big:70b", 40)) == "llama3:8b"
+    assert pick(("llama3:8b", 5), ("starcoder:3b", 2)) == "starcoder:3b"
+    assert pick(("big:70b", 40), ("bigger:120b", 70)) == "big:70b"
+    assert models.resolve_model("phi:3b", {"phi:3b": {}, MODEL_7B: {}}, 32 * GIB) == "phi:3b"
+
+
+def test_ram_gate_uses_the_file_size_of_other_models():
+    assert models.ram_ok("x", loaded=[], available=GIB, size=None)
+    assert not models.ram_ok("x", loaded=[], available=5 * GIB, size=5 * GIB)
+    assert models.ram_ok("x", loaded=[], available=8 * GIB, size=5 * GIB)
 
 
 def test_ram_gate_matrix():

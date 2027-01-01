@@ -24,6 +24,7 @@ HEALTH = {
         "version_ok": None,
         "ai_ready": False,
         "ai_reason": None,
+        "server": None,
     },
     "semgrep": {
         "available": False,
@@ -45,6 +46,7 @@ CATEGORY = {
 }
 SETTINGS = {
     "model_tag": "qwen2.5-coder:7b",
+    "ai_server": None,
     "ai_force_cpu": True,
     "allow_dns_live": False,
     "ai_time_budget_min": 10,
@@ -337,7 +339,10 @@ def test_settings_patch_distinguishes_omitted_from_null():
 @pytest.mark.parametrize(
     "body",
     [
-        {"model_tag": "llama3.2:3b"},
+        {"model_tag": " "},
+        {"model_tag": "x" * 201},
+        {"model_tag": "a\u202eb"},
+        {"ai_server": "http://192.168.1.5:1234"},
         {"ai_time_budget_min": 0},
         {"ai_time_budget_min": 121},
         {"retention_hours": 0},
@@ -350,8 +355,8 @@ def test_settings_patch_rejects_bad_values(body):
         s.SettingsPatch.model_validate(body)
 
 
-def test_settings_patch_accepts_allow_listed_models():
-    for tag in ("qwen2.5-coder:7b", "qwen2.5-coder:1.5b"):
+def test_settings_patch_accepts_any_model():
+    for tag in ("qwen2.5-coder:7b", "llama3.2:3b", "org/dolphin-uncensored"):
         assert s.SettingsPatch.model_validate({"model_tag": tag}).model_tag == tag
 
 

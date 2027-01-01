@@ -14,6 +14,7 @@ from app.ai.budget import (
     DEFAULT_SPEEDS,
     Speeds,
     ema,
+    for_model,
     measured_speeds,
     review_num_predict,
 )
@@ -30,8 +31,8 @@ READY_TIMEOUT_S = 3.0
 last_error: str | None = None  # why the last calibration job wrote nothing; process lifetime
 
 
-def make_client(url: str) -> OllamaClient:
-    return OllamaClient(url, timeouts=TIMEOUTS)
+def make_client(url: str, server: str | None = None) -> OllamaClient:
+    return models.connect(url, server, timeouts=TIMEOUTS)
 
 
 def _speed(value: object) -> float | None:
@@ -45,7 +46,7 @@ def stored_speeds(values: Mapping[str, object], model: str) -> tuple[Speeds, boo
         gen, prefill = _speed(values.get("gen_tok_s")), _speed(values.get("prefill_tok_s"))
         if gen is not None and prefill is not None:
             return Speeds(gen, prefill), True
-    return DEFAULT_SPEEDS[model], False
+    return for_model(DEFAULT_SPEEDS, model), False
 
 
 def fold_speeds(
@@ -127,10 +128,10 @@ async def run_calibrate_job(key: str, jctx: JobContext) -> None:
     """Measure the stored model once and store its speeds; failures set ``last_error``."""
     global last_error
     last_error = None
-    client = make_client(jctx.settings.ollama_url)
+    values = read_settings(jctx.session_factory)
+    client = make_client(jctx.settings.ollama_url, models.server_of(values))
     unload_model: str | None = None
     try:
-        values = read_settings(jctx.session_factory)
         try:
             async with asyncio.timeout(READY_TIMEOUT_S):
                 ready = await models.check_ready(client, _tag(values))
@@ -142,7 +143,7 @@ async def run_calibrate_job(key: str, jctx: JobContext) -> None:
             return
         model = ready.model
         loaded = await _loaded_models(client)
-        if not models.ram_ok(model, loaded=loaded, available=models.available_ram()):
+        if not ready.fits_ram(loaded, force_cpu=values.get("ai_force_cpu") is not False):
             last_error = "low_memory"
             return
         unload_model = model

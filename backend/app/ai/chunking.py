@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.ai.budget import for_model
 from app.ai.prompts import CodeBlock
 from app.db.models import Finding
 
@@ -151,7 +152,7 @@ def triage_batches(
     *,
     model: str,
 ) -> list[TriageBatch]:
-    size = TRIAGE_BATCH[model]
+    size = for_model(TRIAGE_BATCH, model)
     per_file: dict[str, list[tuple[Finding, tuple[int, int], dict[int, str]]]] = {}
     sources: dict[str, list[str] | None] = {}
     for f in findings:
@@ -246,8 +247,8 @@ def review_units(
     model: str,
     chars_per_token: float = CHARS_PER_TOKEN,
 ) -> list[ReviewUnit]:
-    per_call = REFS_PER_CALL[model]
-    limit = TOKEN_LIMIT[model]
+    per_call = for_model(REFS_PER_CALL, model)
+    limit = for_model(TOKEN_LIMIT, model)
     units: list[ReviewUnit] = []
     for file, rows in by_file.items():
         lines = source_for(file)

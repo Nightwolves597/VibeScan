@@ -43,7 +43,21 @@ REASON_HINTS: dict[str, str] = {
         "Run setup again to update it."
     ),
     "model_missing": "No AI model is installed. Run setup again to download it.",
-    "model_not_allowed": "The installed model is not one VibeScan allows. Run setup again.",
+    "model_not_allowed": (
+        "This model runs in the cloud, so VibeScan will not send it your code. "
+        "Pick a local one in My PC."
+    ),
+    "model_not_chat": "This model cannot write answers. Pick another one in My PC.",
+    "server_unreachable": (
+        "The AI app you picked is not answering. Open it and start its local server, "
+        "or pick another AI in My PC."
+    ),
+    "server_needs_key": (
+        "The AI app you picked asks for an API key. Turn the key off in its server settings."
+    ),
+    "server_no_model": (
+        "The AI app you picked does not have that model any more. Pick one in My PC."
+    ),
     "low_memory": (
         "Not enough free memory for the AI model. Close other apps, then press Re-run AI."
     ),
@@ -124,6 +138,7 @@ class AiStatusOut(BaseModel):
     ollama: AiOllamaOut
     models: list[AiModelOut]
     selected: str | None
+    server: str | None = None
     force_cpu: bool
     ram: AiRamOut
     busy: AiBusyOut | None
@@ -179,7 +194,7 @@ def _stored_tag(values: dict) -> str | None:
 
 
 async def _require_ready(url: str, values: dict) -> None:
-    ready = await models.quick_check(url, _stored_tag(values))
+    ready = await models.quick_check(url, _stored_tag(values), models.server_of(values))
     if not ready.ready:
         raise ApiError(
             409,
@@ -380,11 +395,14 @@ def _int_or_none(value: object) -> int | None:
 
 
 def _model_rows(
-    values: dict, installed: dict[str, dict], loaded: set[str], total: int, available: int
+    values: dict, ready: models.Readiness, loaded: set[str], total: int, available: int
 ) -> list[dict]:
-    tier = models.choose_tier(total)
+    """VibeScan's own two models first (when Ollama is in use), then everything else."""
+    installed = ready.installed
+    tier = models.choose_tier(total) if ready.server is None else None
+    own = MODEL_ORDER if ready.server is None else ()
     rows = []
-    for tag in MODEL_ORDER:
+    for tag in (*own, *sorted(t for t in installed if t not in own)):
         entry = installed.get(tag) or {}
         digest = entry.get("digest")
         rows.append(
@@ -392,7 +410,9 @@ def _model_rows(
                 "tag": tag,
                 "installed": tag in installed,
                 "recommended": tag == tier,
-                "ram_ok": models.ram_ok(tag, loaded=loaded, available=available),
+                "ram_ok": models.ram_ok(
+                    tag, loaded=loaded, available=available, size=_int_or_none(entry.get("size"))
+                ),
                 "size_bytes": _int_or_none(entry.get("size")),
                 "digest": digest if isinstance(digest, str) else None,
                 "calibration": _calibration(values, tag),
@@ -422,8 +442,10 @@ def _calibration_job(runner) -> str:
 @router.get("/ai/status", response_model=AiStatusOut)
 async def ai_status(sf: SessionFactoryDep, settings: SettingsDep, runner: RunnerDep) -> dict:
     values = await asyncio.to_thread(read_settings, sf)
-    ready = await models.quick_check(settings.ollama_url, _stored_tag(values))
-    loaded = await _loaded_names(settings.ollama_url) if ready.reachable else set()
+    ready = await models.quick_check(
+        settings.ollama_url, _stored_tag(values), models.server_of(values)
+    )
+    loaded = await _loaded_names(settings.ollama_url) if ready.version else set()
     total, available = models.total_ram(), models.available_ram()
     return {
         "ready": ready.ready,
@@ -431,11 +453,16 @@ async def ai_status(sf: SessionFactoryDep, settings: SettingsDep, runner: Runner
         "ollama": {
             "reachable": ready.reachable,
             "version": ready.version,
-            "version_ok": models.version_ok(ready.version),
+            "version_ok": ready.version_ok,
             "min_version": models.MIN_OLLAMA_VERSION_TEXT,
         },
-        "models": _model_rows(values, ready.installed, loaded, total, available),
-        "selected": models.resolve_model(_stored_tag(values), ready.installed, total),
+        "models": _model_rows(values, ready, loaded, total, available),
+        "selected": (
+            ready.model or models.resolve_model(_stored_tag(values), ready.installed, total)
+            if ready.server is None
+            else ready.model
+        ),
+        "server": ready.server,
         "force_cpu": values.get("ai_force_cpu") is not False,
         "ram": {"total_bytes": total, "available_bytes": available},
         "busy": _busy(runner),
