@@ -127,9 +127,10 @@ class OllamaClient:
     ) -> None:
         parts = urlsplit(base_url)
         if parts.scheme not in ("http", "https") or parts.hostname not in LOOPBACK_HOSTS:
-            raise ValueError("Ollama URL must point at this machine")
+            raise ValueError("The AI server must be on this machine")
         self._timeouts = timeouts
         self._clock = clock
+        self.thinks = False  # the model reasons before it answers (learned from the server)
         self._http = httpx.AsyncClient(
             base_url=base_url,
             trust_env=False,
@@ -142,6 +143,10 @@ class OllamaClient:
             ),
             transport=transport,
         )
+
+    @property
+    def base_url(self) -> str:
+        return str(self._http.base_url).rstrip("/")
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -188,6 +193,8 @@ class OllamaClient:
         doc = await self._json("POST", "/api/show", {"model": model})
         if not isinstance(doc, dict):
             raise AiCallError("invalid_json", "/api/show: reply is not an object")
+        abilities = doc.get("capabilities")
+        self.thinks = isinstance(abilities, list) and "thinking" in abilities
         return doc
 
     async def unload(self, model: str) -> bool:
@@ -285,6 +292,9 @@ class OllamaClient:
             kwargs["timeout"] = httpx.Timeout(
                 connect=t.connect, read=t.warmup, write=t.write, pool=t.pool
             )
+        if self.thinks:
+            # The answer is short and has a fixed shape; thinking would use up its token limit.
+            body = {**body, "think": False}
         parts: list[str] = []
         size = 0
         final: dict | None = None

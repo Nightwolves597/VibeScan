@@ -9,7 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
 from app import netpolicy
-from app.ai.models import health_fields
+from app.ai import models as ai_models
 from app.api.deps import CapabilitiesDep, SessionFactoryDep, SettingsDep
 from app.api.schemas import (
     CategoryOut,
@@ -56,12 +56,19 @@ async def health(request: Request, settings: SettingsDep, caps: CapabilitiesDep)
         except SQLAlchemyError:
             # Health must answer even when the file goes bad after start-up.
             db_ok = False
-    ollama = await probe_ollama(settings.ollama_url)
     chosen = stored.get("model_tag")
-    model = chosen if isinstance(chosen, str) and chosen in ollama["models"] else ollama["model"]
     rules = await run_in_threadpool(semgrep_rules_status, settings.rules_dir)
     stored_tag = chosen if isinstance(chosen, str) else None
-    ai = await health_fields(settings.ollama_url, stored_tag, ollama)
+    server = ai_models.server_of(stored)
+    if server is None:
+        ollama = await probe_ollama(settings.ollama_url)
+        model = ai_models.probe_model(stored_tag, ollama)
+        ai = await ai_models.health_fields(settings.ollama_url, stored_tag, ollama)
+    else:
+        ready = await ai_models.quick_check(settings.ollama_url, stored_tag, server)
+        ollama = {"reachable": ready.reachable, "version": None}
+        model = ready.model
+        ai = ai_models.ready_fields(ready)
     return HealthOut(
         status="ok" if db_ok and schema_ok else "degraded",
         db=db_ok,
@@ -72,7 +79,8 @@ async def health(request: Request, settings: SettingsDep, caps: CapabilitiesDep)
             version=ollama["version"],
             model=model,
             tok_s=_as_tok_s(stored.get("gen_tok_s")),
-            cpu_only=bool(stored.get("ai_force_cpu", True)),
+            cpu_only=server is None and bool(stored.get("ai_force_cpu", True)),
+            server=server,
             models=ai["models"],
             version_ok=ai["version_ok"],
             ai_ready=ai["ai_ready"],

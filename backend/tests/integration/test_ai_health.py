@@ -59,10 +59,13 @@ def test_health_without_ollama(tmp_data_dir, monkeypatch):
     )
 
 
-def test_health_lists_only_allow_listed_models(fake_ollama, client):
-    fake_ollama.tags = [tag("llama3:8b"), tag("qwen2.5-coder:1.5b"), tag("mistral:latest")]
+def test_health_lists_every_model_that_can_write(fake_ollama, client):
+    fake_ollama.tags = [tag("llama3:8b"), tag("qwen2.5-coder:1.5b"), tag("nomic-embed-text:latest")]
     o = _ollama_block(client)
-    assert (o["models"], o["ai_ready"]) == (["qwen2.5-coder:1.5b"], True)
+    assert (o["models"], o["model"]) == (["llama3:8b", "qwen2.5-coder:1.5b"], "qwen2.5-coder:1.5b")
     fake_ollama.tags = [tag("llama3:8b")]
+    o = _ollama_block(client)
+    assert (o["model"], o["ai_ready"], o["ai_reason"]) == ("llama3:8b", True, None)
+    fake_ollama.tags = [tag("nomic-embed-text:latest")]
     o = _ollama_block(client)
     assert (o["models"], o["ai_ready"], o["ai_reason"]) == ([], False, "model_missing")

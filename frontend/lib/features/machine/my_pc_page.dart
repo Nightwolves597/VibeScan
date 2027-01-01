@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/ai_copy.dart';
 import '../../core/api_client.dart';
 import '../../core/local_store.dart';
 import '../../core/providers.dart';
@@ -129,17 +130,19 @@ class _MyPcPageState extends ConsumerState<MyPcPage> {
     _startPolling();
   });
 
-  Future<void> _use(String model, {bool quiet = false}) => _run(() async {
-    await _api.patchSettings({'model_tag': model});
-    try {
-      await _api.requestJson('POST', '/api/ai/calibrate');
-    } on ApiException {
-      // Calibration also runs on its own before the next AI pass.
-    }
-    if (!quiet) _toast('VibeScan now uses $model.');
-    ref.invalidate(settingsProvider);
-    await _load();
-  });
+  /// Use [model] from [server], or from VibeScan's own Ollama when that is null.
+  Future<void> _use(String model, {String? server, bool quiet = false}) =>
+      _run(() async {
+        await _api.patchSettings({'ai_server': server, 'model_tag': model});
+        try {
+          await _api.requestJson('POST', '/api/ai/calibrate');
+        } on ApiException {
+          // Calibration also runs on its own before the next AI pass.
+        }
+        if (!quiet) _toast('VibeScan now uses $model.');
+        ref.invalidate(settingsProvider);
+        await _load();
+      });
 
   Future<void> _gpu(bool on) => _run(() async {
     await _api.patchSettings({'ai_force_cpu': !on});
@@ -213,7 +216,12 @@ class _MyPcPageState extends ConsumerState<MyPcPage> {
                       ai: asMap(doc['ai']),
                     ),
                     const SizedBox(height: 16),
-                    const LocalAiPanel(),
+                    LocalAiPanel(
+                      activeModel: asMap(doc['ai'])['active_model'] as String?,
+                      activeServer: asMap(doc['ai'])['server'] as String?,
+                      busy: _busy,
+                      onUse: (model, server) => _use(model, server: server),
+                    ),
                     const SizedBox(height: 16),
                     _Models(
                       rec: asMap(doc['recommendation']),
@@ -277,6 +285,9 @@ class _MyPcPageState extends ConsumerState<MyPcPage> {
   }
 }
 
+bool _pulling(Map<String, Object?>? pull) =>
+    const {'running', 'starting'}.contains(str(pull?['status']));
+
 String _gb(Object? v) {
   final d = dbl(v);
   if (d == null) return 'unknown';
@@ -305,16 +316,19 @@ class _Recommendation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = VsColors.of(context);
+    final server = ai['server'] is String;
+    final active = str(ai['active_model']);
+    final own = asMaps(rec['models']).any((m) => m['active'] == true);
+    if (server || (active.isNotEmpty && !own)) {
+      return _OtherAi(ai: ai, suggestion: str(rec['label']), pull: pull);
+    }
     final ready = rec['ready'] == true;
     final onGpuText = str(rec['run_on']) == 'gpu'
         ? 'on your graphics card (GPU)'
         : 'on your processor (CPU)';
     final ollamaUp = ai['ollama_running'] == true;
     final ollamaOk = ai['ollama_ok'] == true;
-    final pulling =
-        pull != null &&
-        (str(pull!['status']) == 'running' ||
-            str(pull!['status']) == 'starting');
+    final pulling = _pulling(pull);
     return VsPanel(
       key: const Key('recommendation'),
       padding: const EdgeInsets.all(20),
@@ -421,6 +435,92 @@ class _Recommendation extends StatelessWidget {
   }
 }
 
+/// The top card when the person picked an AI that is not one of VibeScan's own.
+class _OtherAi extends StatelessWidget {
+  const _OtherAi({required this.ai, required this.suggestion, this.pull});
+
+  final Map<String, Object?> ai;
+  final String suggestion;
+  final Map<String, Object?>? pull;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = VsColors.of(context);
+    final ready = ai['ready'] == true;
+    final app = str(ai['server_name'], 'Ollama');
+    final model = str(ai['active_model']);
+    return VsPanel(
+      key: const Key('other-ai'),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: c.tint.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(VsShapes.innerRadius),
+                ),
+                child: Icon(Icons.auto_awesome, color: c.tintText),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'YOUR AI',
+                      style: VsText.groupLabel.copyWith(
+                        color: c.secondaryLabel,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      model.isEmpty ? app : '$model in $app',
+                      style: VsText.heading.copyWith(color: c.label),
+                    ),
+                  ],
+                ),
+              ),
+              PcBadge(
+                text: ready ? 'In use' : 'Not answering',
+                color: ready ? c.fixText : c.amberText,
+                background: ready ? c.fixBackground : c.amberBackground,
+                icon: ready ? Icons.check_circle : Icons.info_outline,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (ready)
+            Text(
+              'This AI explains your findings. Your code stays on this PC.',
+              style: VsText.body.copyWith(color: c.label),
+            )
+          else
+            _Notice(
+              text: aiReasonCopy(
+                str(ai['reason'], 'server_unreachable'),
+                version: str(ai['ollama_version'], 'unknown'),
+              ),
+            ),
+          const SizedBox(height: 8),
+          Text(
+            'Small or older models give weaker explanations. Our pick for this PC is $suggestion.',
+            style: VsText.secondary.copyWith(color: c.secondaryLabel),
+          ),
+          if (_pulling(pull)) ...[
+            const SizedBox(height: 16),
+            _PullProgress(pull: pull!),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _PullProgress extends StatelessWidget {
   const _PullProgress({required this.pull});
 
@@ -520,10 +620,14 @@ class _SpecsGrid extends StatelessWidget {
       _SpecTile(
         icon: Icons.psychology_outlined,
         title: 'Local AI',
-        value: ai['ollama_running'] == true
+        value: ai['server'] is String
+            ? str(ai['server_name'])
+            : ai['ollama_running'] == true
             ? 'Ollama ${str(ai['ollama_version'])}'
             : 'Ollama not running',
-        detail: ai['active_model'] is String
+        detail: ai['server'] is String
+            ? str(ai['active_model'], 'Not answering')
+            : ai['active_model'] is String
             ? '${str(ai['active_model'])} on the ${ai['force_cpu'] == true ? 'CPU' : 'GPU'}'
             : ai['ollama_running'] == true
             ? 'No model installed yet'
@@ -623,10 +727,7 @@ class _Models extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = VsColors.of(context);
-    final pulling =
-        pull != null &&
-        (str(pull!['status']) == 'running' ||
-            str(pull!['status']) == 'starting');
+    final pulling = _pulling(pull);
     return VsPanel(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -638,7 +739,7 @@ class _Models extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'VibeScan is tuned for these two coding models. Pick the one that fits.',
+            'No AI yet, or not sure which? VibeScan is tuned for these two coding models.',
             style: VsText.secondary.copyWith(color: c.secondaryLabel),
           ),
           const SizedBox(height: 12),

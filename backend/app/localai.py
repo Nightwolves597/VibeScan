@@ -25,7 +25,7 @@ import httpx
 import psutil
 
 from app.ai import models as ai_models
-from app.capabilities import ALLOWED_MODELS, _local_model_name
+from app.capabilities import _local_model_name
 from app.config import REPO_ROOT
 
 MIN_MODEL_BYTES = 50 * 1024 * 1024  # smaller files are test data, tokenizers or adapters
@@ -219,6 +219,8 @@ class Found:
     location: str | None = None
     port: int | None = None
     models: dict[str, int | None] = field(default_factory=dict)  # name: size in bytes
+    size: int = 0  # all its model files together
+    server: Server | None = None  # where VibeScan can talk to it
 
 
 def _registry_apps() -> list[tuple[str, str | None, str | None]]:  # pragma: no cover - Windows
@@ -432,12 +434,22 @@ class Server:
     port: int
     version: str | None = None
     models: dict[str, int | None] = field(default_factory=dict)
+    needs_key: bool = False
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+
+NEEDS_KEY = object()
 
 
 async def _get(client: httpx.AsyncClient, url: str) -> Any:
-    """The JSON behind [url], or None. Never follows redirects."""
+    """The JSON behind [url], NEEDS_KEY, or None. Never follows redirects."""
     try:
         async with asyncio.timeout(PROBE_TIMEOUT_S), client.stream("GET", url) as reply:
+            if reply.status_code in (401, 403):
+                return NEEDS_KEY
             if reply.status_code != 200:
                 return None
             raw = b""
@@ -483,16 +495,27 @@ async def _ask_ollama(client: httpx.AsyncClient, base: str, port: int) -> Server
 
 async def _ask_lmstudio(client: httpx.AsyncClient, base: str, port: int) -> Server | None:
     doc = await _get(client, f"{base}/api/v0/models")
+    if doc is NEEDS_KEY:
+        return Server("lmstudio", port, needs_key=True)
     if not isinstance(doc, dict) or not isinstance(doc.get("data"), list):
         return None
-    return Server("lmstudio", port, models=_ids(doc))
+    kinds = {r["id"]: r.get("type") for r in _rows(doc, "data") if _named(r, "id")}
+    names = {n: s for n, s in _ids(doc).items() if kinds.get(n) != "embeddings"}
+    return Server("lmstudio", port, models=names)
 
 
 async def _ask_kobold(client: httpx.AsyncClient, base: str, port: int) -> Server | None:
     doc = await _get(client, f"{base}/api/extra/version")
     if not isinstance(doc, dict) or doc.get("result") != "KoboldCpp":
         return None
-    return Server("koboldcpp", port, _version(doc.get("version")))
+    listed = await _get(client, f"{base}/v1/models")
+    return Server(
+        "koboldcpp",
+        port,
+        _version(doc.get("version")),
+        _ids(listed),
+        needs_key=listed is NEEDS_KEY,
+    )
 
 
 async def _ask_comfy(client: httpx.AsyncClient, base: str, port: int) -> Server | None:
@@ -511,6 +534,8 @@ def _openai(default: str | None) -> Callable:
 
     async def ask(client: httpx.AsyncClient, base: str, port: int) -> Server | None:
         doc = await _get(client, f"{base}/v1/models")
+        if doc is NEEDS_KEY and default is not None:
+            return Server(default, port, needs_key=True)
         if not isinstance(doc, dict) or not isinstance(doc.get("data"), list):
             return None
         owners = {str(r.get("owned_by")).lower() for r in _rows(doc, "data")}
@@ -577,19 +602,58 @@ def _advice(item: Found, active: Server | None) -> tuple[str, str]:
             if not ai_models.version_ok(active.version):
                 need = ai_models.MIN_OLLAMA_VERSION_TEXT
                 return "setup", f"VibeScan needs Ollama {need} or newer. Update Ollama to use it."
-            if any(name in ALLOWED_MODELS for name in active.models):
-                return "ready", "VibeScan uses this one for its explanations."
-            return "setup", "VibeScan can use this once you download one of its two models."
+            if any(ai_models.can_chat(name) for name in active.models):
+                return "ready", "Works with VibeScan. Pick any of its models."
+            return "setup", "Works with VibeScan once you download a model."
         if item.running:
             return "setup", "Ollama is open, but not at the address VibeScan uses."
         if not item.installed:
             return "setup", "Models were left on this PC, but Ollama itself was not found."
-        if any(name in ALLOWED_MODELS for name in item.models):
-            return "setup", "Start Ollama and VibeScan can use it. Its model is already here."
-        return "setup", "Start Ollama, then download one of VibeScan's two models."
+        if item.models:
+            return "setup", "Start Ollama and VibeScan can use it. Its models are already here."
+        return "setup", "Start Ollama, then download a model."
+    if item.id == "comfyui":
+        return "no", "This one makes pictures, so it can't explain code."
+    if item.server is not None:
+        if item.server.needs_key:
+            return "setup", "It asks for an API key. Turn the key off in its server settings."
+        if any(ai_models.can_chat(name) for name in item.server.models):
+            if item.id not in BY_ID:
+                return "ready", (
+                    "Works with VibeScan. Only pick it if you know this program: "
+                    "VibeScan will send it your code."
+                )
+            return "ready", "Works with VibeScan. Pick any of its models."
+        return "setup", "It is running, but has no model loaded. Load one, then search again."
     if item.id in ("huggingface", "files") or not item.installed:
-        return "no", "Model files only. VibeScan can't use them directly."
-    return "no", "VibeScan can't use this one. Its explanations run only through Ollama."
+        return "no", "Model files only. Open them in an app like LM Studio to use them."
+    return "setup", HOW_TO_START.get(item.id, "Start its local server, then search again.")
+
+
+HOW_TO_START = {
+    "lmstudio": "Open LM Studio, go to Developer and start the server, then search again.",
+    "jan": "In Jan, open Settings, Local API Server, and press Start Server. Then search again.",
+    "gpt4all": "In GPT4All, open Settings and turn on Enable Local Server. Then search again.",
+    "koboldcpp": "Start KoboldCpp with a model, then search again.",
+    "llamacpp": "Start llama-server with a model, then search again.",
+    "anythingllm": "It runs models through another app. Start that app, then search again.",
+    "msty": "Start its local AI service, then add its address below.",
+    "textgen": "Start it with the --api option and load a model, then search again.",
+}
+
+
+def app_name(server: str) -> str:
+    """What to call the app behind a server address, judged by its port."""
+    names = {1234: "lmstudio", 1337: "jan", 4891: "gpt4all", 5001: "koboldcpp", 9931: "llamacpp"}
+    port = urlsplit(server).port
+    return BY_ID[names[port]].name if port in names else f"AI server on port {port}"
+
+
+def _size_of(served: str, files: dict[str, int | None]) -> int | None:
+    """The size of the file behind a model the app calls [served] (``org/gemma-3-4b``)."""
+    short = re.sub(r"[^a-z0-9]", "", served.rsplit("/", 1)[-1].lower())
+    hits = [s for n, s in files.items() if short and short in re.sub(r"[^a-z0-9]", "", n.lower())]
+    return hits[0] if len(hits) == 1 else None
 
 
 def _row(item: Found, active: Server | None) -> dict[str, Any]:
@@ -603,9 +667,21 @@ def _row(item: Found, active: Server | None) -> dict[str, Any]:
         "version": item.version,
         "location": item.location,
         "port": item.port,
-        "models": [{"name": n, "size_bytes": item.models[n]} for n in names[:MAX_MODELS]],
+        "models": [
+            {
+                "name": n,
+                "size_bytes": item.models[n],
+                "usable": item.server is not None
+                and use == "ready"
+                and n in item.server.models
+                and ai_models.can_chat(n),
+            }
+            for n in names[:MAX_MODELS]
+        ],
         "model_count": len(names),
-        "size_bytes": sum(size or 0 for size in item.models.values()),
+        "size_bytes": item.size,
+        # The address to save as `ai_server`; null for the Ollama VibeScan already talks to.
+        "server": item.server.url if item.server and item.server is not active else None,
         "use": use,
         "note": note,
     }
@@ -628,6 +704,7 @@ async def scan(ollama_url: str, places: Places, skip_ports: Collection[int] = ()
         item.location = item.location or str(folder)
         for model, size in models.items():
             item.models.setdefault(model, size)
+        item.size = sum(size or 0 for size in item.models.values())
 
     own_port = urlsplit(ollama_url).port or 80
     active = next((s for s in servers if s.app_id == "ollama" and s.port == own_port), None)
@@ -637,12 +714,16 @@ async def scan(ollama_url: str, places: Places, skip_ports: Collection[int] = ()
         name = known.name if known else "Another AI server"
         item = found.setdefault(key, Found(key, name))
         item.installed = item.running = True
-        if item.port is None or server is active:
+        if item.server is None or server is active:
+            item.server = server
             item.port = server.port
             item.version = server.version or item.version
-        if server.app_id == "ollama" or not item.models:
-            # Other apps list models under short names, which would repeat the files found on disk.
+        if server.app_id == "ollama":
             item.models.update(server.models)
+            item.size = sum(size or 0 for size in item.models.values())
+        elif server.models:
+            # The app's own names are the ones to ask for; they would repeat the files on disk.
+            item.models = {name: _size_of(name, item.models) for name in server.models}
 
     rank = {"ready": 0, "setup": 1, "no": 2}
     items = [_row(item, active) for item in found.values()]

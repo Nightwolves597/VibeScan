@@ -54,7 +54,7 @@ void main() {
       HealthBanner.messagesFor(
         fakeHealth(aiReady: false, aiReason: 'model_missing'),
       ),
-      ['No AI model is installed. Run setup again to download it.'],
+      ['No AI model is installed. Pick or download one in My PC.'],
     );
     expect(
       HealthBanner.messagesFor(

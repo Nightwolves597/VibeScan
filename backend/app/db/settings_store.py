@@ -15,6 +15,7 @@ logger = logging.getLogger("vibescan.settings")
 
 SETTINGS_DEFAULTS: dict[str, object] = {
     "model_tag": None,
+    "ai_server": None,  # None: Ollama; else the address of an OpenAI-style server on this PC
     "ai_force_cpu": True,
     "allow_dns_live": False,
     "ai_time_budget_min": 10,

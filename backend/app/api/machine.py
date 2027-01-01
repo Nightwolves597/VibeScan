@@ -2,6 +2,7 @@
 
 GET  /api/system/specs        hardware, Ollama, installed models and the recommendation
 GET  /api/system/local-ai     every local AI app, server and model already on this computer
+POST /api/system/ai-server    check an AI server by its address and list its models
 POST /api/system/models/pull  start downloading one of VibeScan's models into Ollama
 GET  /api/system/models/pull  progress of that download
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
@@ -45,33 +47,45 @@ def _specs(settings) -> sysinfo.Specs:
     return specs
 
 
+async def _nothing() -> None:
+    return None
+
+
 @router.get("/api/system/specs")
 async def system_specs(sf: SessionFactoryDep, settings: SettingsDep) -> dict[str, Any]:
     values = await asyncio.to_thread(read_settings, sf)
     stored = values.get("model_tag") if isinstance(values.get("model_tag"), str) else None
-    specs, ready = await asyncio.gather(
+    server = models.server_of(values)
+    specs, ollama, other = await asyncio.gather(
         asyncio.to_thread(_specs, settings),
-        models.quick_check(settings.ollama_url, stored),
+        # With another app picked, Ollama is asked only what it has installed.
+        models.quick_check(settings.ollama_url, stored if server is None else None),
+        models.quick_check(settings.ollama_url, stored, server) if server else _nothing(),
     )
-    installed = sorted(name for name in ready.installed if name in ALLOWED_MODELS)
-    active = models.resolve_model(stored, ready.installed, models.total_ram())
+    ready = other or ollama
+    installed = sorted(name for name in ollama.installed if name in ALLOWED_MODELS)
+    active = ready.model or (
+        None if server else models.resolve_model(stored, ollama.installed, models.total_ram())
+    )
     force_cpu = values.get("ai_force_cpu") is not False
     rec = sysinfo.recommend(
         specs,
         installed=installed,
-        active_model=active,
+        active_model=None if server else active,
         force_cpu=force_cpu,
-        ollama_version=ready.version,
+        ollama_version=ollama.version,
     )
     return {
         "specs": specs.to_json(),
         "ai": {
-            "ollama_running": ready.reachable,
-            "ollama_version": ready.version,
-            "ollama_ok": models.version_ok(ready.version),
+            "ollama_running": ollama.reachable,
+            "ollama_version": ollama.version,
+            "ollama_ok": models.version_ok(ollama.version),
             "min_version": models.MIN_OLLAMA_VERSION_TEXT,
             "installed": installed,
             "active_model": active,
+            "server": server,
+            "server_name": localai.app_name(server) if server else None,
             "force_cpu": force_cpu,
             "ready": ready.ready,
             "reason": ready.reason,
@@ -109,6 +123,46 @@ async def local_ai(
         )
         _local_ai_cache = (time.monotonic(), result)
         return result
+
+
+class ServerIn(BaseModel):
+    address: str
+
+
+@router.post("/api/system/ai-server")
+async def check_ai_server(body: ServerIn, request: Request) -> dict[str, Any]:
+    """The models behind an address the person typed. Saves nothing."""
+    try:
+        server = models.normalize_server(body.address)
+    except ValueError:
+        raise ApiError(
+            422,
+            "bad_address",
+            "That address can't be used.",
+            "It must be on this PC, for example http://127.0.0.1:1234",
+        ) from None
+    if urlsplit(server).port == (request.scope.get("server") or ("", 0))[1]:
+        raise ApiError(422, "bad_address", "That is VibeScan's own address.", "Try another port.")
+    ready = await models.quick_check("", None, server)
+    if ready.reason == "server_needs_key":
+        raise ApiError(
+            409,
+            "needs_key",
+            "That AI app asks for an API key.",
+            "Turn the key off in the app's server settings, then try again.",
+        )
+    if not ready.reachable:
+        raise ApiError(
+            409,
+            "no_answer",
+            f"No AI answered at {server}.",
+            "Start the app's local server and load a model, then try again.",
+        )
+    return {
+        "server": server,
+        "name": localai.app_name(server),
+        "models": [{"name": name} for name in ready.installed],
+    }
 
 
 # --- model download -----------------------------------------------------------------------------

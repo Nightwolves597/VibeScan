@@ -128,8 +128,8 @@ def test_closed_ollama_still_lists_its_models(quiet, tmp_path):
     (store / "manifests/registry.ollama.ai/library/broken/latest").write_text("{nope")
     row = scan(places(tmp_path))["ollama"]
     assert row["models"] == [
-        {"name": "qwen2.5-coder:7b", "size_bytes": 4_700_000_000},
-        {"name": "someone/tuned:latest", "size_bytes": 2_000_000_000},
+        {"name": "qwen2.5-coder:7b", "size_bytes": 4_700_000_000, "usable": False},
+        {"name": "someone/tuned:latest", "size_bytes": 2_000_000_000, "usable": False},
     ]
     assert row["installed"] and not row["running"]
     assert row["use"] == "setup" and "already here" in row["note"]
@@ -182,7 +182,7 @@ def test_hugging_face_counts_shared_files_once(quiet, tmp_path):
         os.symlink(repo / "blobs/abc", repo / "snapshots" / version / "model.safetensors")
     big(tmp_path / ".cache/huggingface/hub/datasets--org--data/snapshots/v1/x.bin")
     row = scan(places(tmp_path))["huggingface"]
-    assert row["models"] == [{"name": "org/name", "size_bytes": 60 * MB}]
+    assert row["models"] == [{"name": "org/name", "size_bytes": 60 * MB, "usable": False}]
 
 
 def test_nothing_installed(quiet, tmp_path):
@@ -190,10 +190,12 @@ def test_nothing_installed(quiet, tmp_path):
 
 
 def test_walk_stops_at_its_limit(tmp_path):
+    folder = tmp_path / "files"  # other fixtures put folders in tmp_path, which count as entries
+    folder.mkdir()
     for i in range(20):
-        (tmp_path / f"{i}.txt").touch()
+        (folder / f"{i}.txt").touch()
     walk = localai.Walk(max_entries=5)
-    assert len(list(walk.files(tmp_path))) == 5
+    assert len(list(walk.files(folder))) == 5
     assert walk.stopped
 
 
@@ -204,7 +206,13 @@ def test_running_servers_are_recognised(monkeypatch, serve):
             "/api/tags": {"models": [{"name": "llama3:8b", "size": 5}, {"name": "x:cloud"}]},
         }
     )
-    lm = serve({"/api/v0/models": {"data": [{"id": "gemma", "state": "not-loaded"}]}})
+    lm = serve(
+        {
+            "/api/v0/models": {
+                "data": [{"id": "gemma", "type": "llm"}, {"id": "x", "type": "embeddings"}]
+            }
+        }
+    )
     llama = serve({"/v1/models": {"data": [{"id": "phi.gguf", "owned_by": "llamacpp"}]}})
     other = serve({"/v1/models": {"object": "list", "data": [{"id": "mystery"}, 7, {"id": 1}]}})
     kobold = serve({"/api/extra/version": {"result": "KoboldCpp", "version": "1.99"}})
@@ -246,7 +254,8 @@ def test_own_ports_are_never_contacted(monkeypatch, serve):
     ("version", "models", "use"),
     [
         ("0.40.4", {"qwen2.5-coder:7b": 1}, "ready"),
-        ("0.40.4", {"llama3:8b": 1}, "setup"),
+        ("0.40.4", {"llama3:8b": 1}, "ready"),
+        ("0.40.4", {"nomic-embed-text": 1}, "setup"),
         ("0.1.0", {"qwen2.5-coder:7b": 1}, "setup"),
     ],
 )
@@ -267,4 +276,33 @@ def test_unknown_server_gets_its_own_row(quiet, monkeypatch, tmp_path):
 
     monkeypatch.setattr(localai, "find_servers", one)
     row = scan(places(tmp_path))["server-5000"]
-    assert row["name"] == "Another AI server" and row["use"] == "no"
+    assert row["name"] == "Another AI server" and row["use"] == "ready"
+    assert row["server"] == "http://127.0.0.1:5000" and "will send it your code" in row["note"]
+
+
+def test_running_app_offers_its_own_model_names(quiet, monkeypatch, tmp_path):
+    big(tmp_path / ".lmstudio/models/org/Gemma-3-4B-GGUF/gemma-3-4b-it-Q4_K_M.gguf", 70 * MB)
+
+    async def one(url, skip=()):
+        return [
+            localai.Server("lmstudio", 1234, models={"google/gemma-3-4b": None, "bge-m3": None})
+        ]
+
+    monkeypatch.setattr(localai, "find_servers", one)
+    row = scan(places(tmp_path))["lmstudio"]
+    assert (row["use"], row["server"]) == ("ready", "http://127.0.0.1:1234")
+    assert row["size_bytes"] == 70 * MB
+    assert row["models"] == [
+        {"name": "google/gemma-3-4b", "size_bytes": 70 * MB, "usable": True},
+        {"name": "bge-m3", "size_bytes": None, "usable": False},
+    ]
+
+
+def test_running_app_with_a_key_or_no_model_says_what_to_do(quiet, monkeypatch, tmp_path):
+    async def two(url, skip=()):
+        return [localai.Server("jan", 1337, needs_key=True), localai.Server("llamacpp", 9931)]
+
+    monkeypatch.setattr(localai, "find_servers", two)
+    rows = scan(places(tmp_path))
+    assert rows["jan"]["use"] == "setup" and "API key" in rows["jan"]["note"]
+    assert rows["llamacpp"]["use"] == "setup" and "no model loaded" in rows["llamacpp"]["note"]

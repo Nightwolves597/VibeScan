@@ -32,6 +32,7 @@ def rows(factory) -> dict[str, str]:
 def test_defaults_when_table_is_empty(factory):
     assert SETTINGS_DEFAULTS == {
         "model_tag": None,
+        "ai_server": None,
         "ai_force_cpu": True,
         "allow_dns_live": False,
         "ai_time_budget_min": 10,

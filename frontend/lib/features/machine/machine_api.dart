@@ -28,6 +28,15 @@ extension MachineApi on ApiClient {
     ),
   );
 
+  /// The models behind an AI server [address] on this PC. Saves nothing.
+  Future<Map<String, Object?>> checkAiServer(String address) async => asMap(
+    await requestJson(
+      'POST',
+      '/api/system/ai-server',
+      jsonBody: {'address': address},
+    ),
+  );
+
   Future<Map<String, Object?>> pullModel(String model) async => asMap(
     await requestJson(
       'POST',

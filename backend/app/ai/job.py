@@ -57,8 +57,8 @@ _URGENT_SEVERITIES = ("critical", "high")
 _REVIEW_FIRST, _REVIEW_LATER = 2, 4  # plan order: triage 1, review 2, triage 3, review 4
 
 
-def make_client(url: str) -> OllamaClient:
-    return OllamaClient(url, timeouts=TIMEOUTS, clock=CLOCK)
+def make_client(url: str, server: str | None = None) -> OllamaClient:
+    return models.connect(url, server, timeouts=TIMEOUTS, clock=CLOCK)
 
 
 def _budget_s(values: Mapping[str, object]) -> int:
@@ -104,7 +104,11 @@ async def queue_ai_after_scan(ctx: HookContext) -> None:
         if ctx.mode not in SUPPORTED_MODES:
             reason = "unsupported_mode"
         else:
-            ready = await models.quick_check(ctx.settings.ollama_url, _tag(ctx.app_settings))
+            ready = await models.quick_check(
+                ctx.settings.ollama_url,
+                _tag(ctx.app_settings),
+                models.server_of(ctx.app_settings),
+            )
             if not ready.ready:
                 reason = ready.reason or "ollama_unreachable"
             else:
@@ -161,7 +165,7 @@ async def run_ai_job(key: str, jctx: JobContext) -> None:
     if claimed is None:  # cancelled while queued, or swept
         return
     run_id, requested, force = claimed
-    client = make_client(hctx.settings.ollama_url)
+    client = make_client(hctx.settings.ollama_url, models.server_of(hctx.app_settings))
     try:
         await _AiJob(hctx, jctx, client, run_id, requested, force).run()
     finally:
@@ -320,7 +324,7 @@ class _AiJob:
         self.ollama_version = ready.version
         self.loaded = await self._ps()
         names = {str(m.get("name") or m.get("model")) for m in self.loaded}
-        if not models.ram_ok(self.model, loaded=names, available=models.available_ram()):
+        if not ready.fits_ram(names, force_cpu=self.force_cpu):
             raise _Ending("skipped", "low_memory")
 
     async def _ps(self) -> list[dict]:

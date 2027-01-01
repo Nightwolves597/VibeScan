@@ -10,6 +10,7 @@ from tests.helpers import stamp_schema_version
 UI_HEADERS = {"X-VibeScan": "1"}
 DEFAULTS = {
     "model_tag": None,
+    "ai_server": None,
     "ai_force_cpu": True,
     "allow_dns_live": False,
     "ai_time_budget_min": 10,
@@ -59,7 +60,8 @@ def test_settings_survive_restart(settings):
 @pytest.mark.parametrize(
     "body",
     [
-        {"model_tag": "llama3.2:3b"},
+        {"model_tag": ""},
+        {"ai_server": "https://api.openai.com/v1"},
         {"ai_time_budget_min": 0},
         {"retention_hours": 1000},
         {"bogus": 1},

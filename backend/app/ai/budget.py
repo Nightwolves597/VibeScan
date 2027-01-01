@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -27,6 +27,12 @@ DEFAULT_SPEEDS = {
     "qwen2.5-coder:7b": Speeds(4.0, 40.0),
     "qwen2.5-coder:1.5b": Speeds(12.0, 120.0),
 }
+
+
+def for_model[T](table: Mapping[str, T], model: str) -> T:
+    """The entry tuned for ``model``; any other model gets the 7B one, whose prompts are short
+    enough for the small context windows many local AI apps start with."""
+    return table.get(model, table["qwen2.5-coder:7b"])
 
 
 def est_s(prompt_tokens: int, num_predict: int, speeds: Speeds) -> float:
@@ -127,6 +133,6 @@ class Budget:
 
 
 def findings_estimate(budget_min: int, speeds: Speeds, *, model: str) -> int:
-    b = TRIAGE_BATCH[model]
+    b = for_model(TRIAGE_BATCH, model)
     per = est_s(TRIAGE_PROMPT_TOKENS_EST, triage_num_predict(b), speeds)
     return math.floor(budget_min * 60 / per) * b
