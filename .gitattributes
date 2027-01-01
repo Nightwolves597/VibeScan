@@ -7,3 +7,4 @@
 backend/static/web/** -diff
 backend/static/web/** linguist-generated=true
 backend/static/web/** -text
+backend/tests/fixtures/email/paste/nslookup_windows.txt text eol=crlf
