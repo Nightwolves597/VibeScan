@@ -169,7 +169,9 @@ jobs:
         if: steps.flutter.outputs.present == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
         # .last_build_id is the Flutter tool's own marker in build/web, not part
         # of the bundle (hidden files are never committed or uploaded).
-        run: diff -r build/web ../backend/static/web -x .build-stamp -x .last_build_id
+        run: |
+          python3 -I ../scripts/sort_wasm_hashes.py build/web
+          diff -r build/web ../backend/static/web -x .build-stamp -x .last_build_id
 
       - name: Upload web build
         # Also after a failed bundle diff, so the fresh build can be inspected.
