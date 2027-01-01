@@ -19,6 +19,15 @@ extension MachineApi on ApiClient {
   Future<Map<String, Object?>> systemSpecs() async =>
       asMap(await requestJson('GET', '/api/system/specs'));
 
+  /// Local AI already on this computer. [refresh] searches again instead of reusing the last result.
+  Future<Map<String, Object?>> localAi({bool refresh = false}) async => asMap(
+    await requestJson(
+      'GET',
+      '/api/system/local-ai',
+      query: refresh ? {'refresh': 'true'} : null,
+    ),
+  );
+
   Future<Map<String, Object?>> pullModel(String model) async => asMap(
     await requestJson(
       'POST',

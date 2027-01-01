@@ -13,12 +13,24 @@ from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.routing import Match, Mount
 from starlette.types import Scope
 
-from app.api import attack, attest, findings, machine, projects, scans, stats, system, uploads
+from app.api import (
+    attack,
+    attest,
+    findings,
+    honeypot,
+    machine,
+    projects,
+    scans,
+    stats,
+    system,
+    uploads,
+)
 from app.capabilities import load_capabilities
 from app.config import Settings, get_settings
 from app.db.session import SCHEMA_HINT, SchemaMismatch, SessionFactory, init_db, make_engine
 from app.db.settings_store import seed_settings_if_empty
 from app.errors import ApiError, install_error_handlers
+from app.honeypot.manager import HoneypotManager
 from app.jobs import cleanup, hooks
 from app.jobs.runner import JobRunner
 from app.security import (
@@ -54,6 +66,7 @@ def build_lifespan(settings: Settings) -> Callable[[FastAPI], AbstractAsyncConte
         app.state.schema_error = None
         app.state.session_factory = None
         app.state.runner = None
+        app.state.honeypots = HoneypotManager(settings.data_dir)
         sweeper: asyncio.Task | None = None
         stop_sweep = threading.Event()
         try:
@@ -94,8 +107,10 @@ def build_lifespan(settings: Settings) -> Callable[[FastAPI], AbstractAsyncConte
                     cleanup.sweep_forever(app.state.session_factory, settings, stop_sweep),
                     name="vibescan-retention-sweep",
                 )
+            await app.state.honeypots.start_automatic()
             yield
         finally:
+            await app.state.honeypots.stop_all()
             if sweeper is not None:
                 stop_sweep.set()  # a sweep thread in flight stops at its next entry
                 sweeper.cancel()
@@ -123,6 +138,7 @@ def register_routers(app: FastAPI) -> None:
     app.include_router(attest.router)
     app.include_router(machine.router)
     app.include_router(attack.router)
+    app.include_router(honeypot.router)
     for module in OPTIONAL_ROUTER_MODULES:
         loaded = hooks.import_optional(module)
         if loaded is not None:

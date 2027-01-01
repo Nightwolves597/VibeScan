@@ -6,6 +6,7 @@ import 'package:vibescan_frontend/app.dart';
 import 'package:vibescan_frontend/core/models.dart';
 import 'package:vibescan_frontend/core/navigation.dart';
 import 'package:vibescan_frontend/core/providers.dart';
+import 'package:vibescan_frontend/features/honeypot/honeypot_alerts.dart';
 import 'package:vibescan_frontend/features/dashboard/dashboard_page.dart';
 import 'package:vibescan_frontend/features/results/results_page.dart';
 import 'package:vibescan_frontend/features/results/segments.dart';
@@ -51,6 +52,7 @@ Widget app(
     key: UniqueKey(),
     retry: (_, _) => null,
     overrides: [
+      honeypotWatchIntervalProvider.overrideWithValue(Duration.zero),
       healthProvider.overrideWith((ref) async => fakeHealth()),
       scansProvider.overrideWith((ref) async => <ScanSummary>[]),
       projectsProvider.overrideWith((ref) async => <Project>[]),

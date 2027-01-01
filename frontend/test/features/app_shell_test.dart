@@ -194,6 +194,7 @@ void main() {
       '/',
       '/scan/new',
       '/attack',
+      '/honeypot',
       '/projects',
       '/my-pc',
       '/settings',
@@ -211,10 +212,11 @@ void main() {
           '/attack',
           '/attack/r1',
           '/my-pc',
+          '/honeypot/h1',
         ])
           shellIndexFor(l),
       ],
-      [0, 1, 3, 3, 5, 0, 0, 2, 2, 4],
+      [0, 1, 4, 4, 6, 0, 0, 2, 2, 5, 3],
     );
   });
 

@@ -38,7 +38,8 @@ MODEL_FACTS: dict[str, dict[str, Any]] = {
         "label": "Qwen2.5 Coder 7B",
         "download_gb": 4.7,
         "needs_gb": 5.5,
-        "quality": "Much better explanations and fix suggestions. Needs a decent GPU or lots of RAM.",
+        "quality": "Much better explanations and fix suggestions. Needs a decent GPU or lots of "
+        "RAM.",
     },
 }
 

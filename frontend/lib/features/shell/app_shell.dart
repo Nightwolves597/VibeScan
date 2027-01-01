@@ -12,6 +12,7 @@ import '../../core/theme/glass.dart';
 import '../../core/theme/vs_colors.dart';
 import '../../core/theme/vs_shapes.dart';
 import '../../core/theme/vs_text.dart';
+import '../honeypot/honeypot_alerts.dart';
 import '../projects/projects_page.dart' show projectRoute;
 
 class ShellDestination {
@@ -48,6 +49,12 @@ const List<ShellDestination> kShellDestinations = <ShellDestination>[
     path: '/attack',
   ),
   ShellDestination(
+    label: 'Honeypot',
+    icon: Icons.hive_outlined,
+    selectedIcon: Icons.hive,
+    path: '/honeypot',
+  ),
+  ShellDestination(
     label: 'Projects',
     icon: Icons.folder_outlined,
     selectedIcon: Icons.folder,
@@ -78,30 +85,88 @@ const double kSidebarWidth = 232;
 int shellIndexFor(String location) {
   if (location.startsWith('/scan/new')) return 1;
   if (location.startsWith('/attack')) return 2;
-  if (location.startsWith('/projects')) return 3;
-  if (location.startsWith('/my-pc')) return 4;
-  if (location.startsWith('/settings')) return 5;
+  if (location.startsWith('/honeypot')) return 3;
+  if (location.startsWith('/projects')) return 4;
+  if (location.startsWith('/my-pc')) return 5;
+  if (location.startsWith('/settings')) return 6;
   return 0;
 }
 
 /// Sidebar at >= 800 px, bottom NavigationBar below (spec section 5),
-/// content capped at 1400 px.
-class AppShell extends StatelessWidget {
+/// content capped at 1400 px. Watches honeypots in the background so a new
+/// attack badges the Honeypot tab and pops an alert from any screen.
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key, required this.location, required this.child});
 
   final String location;
   final Widget child;
 
   @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  int _lastPulse = 0;
+
+  bool get _onHoneypot => widget.location.startsWith('/honeypot');
+
+  @override
+  void initState() {
+    super.initState();
+    if (_onHoneypot) _ack();
+  }
+
+  @override
+  void didUpdateWidget(AppShell old) {
+    super.didUpdateWidget(old);
+    if (_onHoneypot && !old.location.startsWith('/honeypot')) _ack();
+  }
+
+  void _ack() => Future.microtask(
+    () => ref.read(honeypotAlertProvider.notifier).acknowledge(),
+  );
+
+  /// Show the attack the moment it is detected: a desktop notification always,
+  /// and an in-app banner unless the Honeypot tab is already open.
+  void _onPulse(HoneypotAlert alert) {
+    if (alert.pulse == _lastPulse || alert.pulse == 0) return;
+    _lastPulse = alert.pulse;
+    fireHoneypotNotification(alert.title, alert.body);
+    if (_onHoneypot) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text('${alert.title} — ${alert.body}'),
+        action: SnackBarAction(
+          label: 'View',
+          onPressed: () => context.go('/honeypot'),
+        ),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final index = shellIndexFor(location);
-    final content = MaxWidthBox(maxWidth: kContentMaxWidth, child: child);
+    ref.listen<HoneypotAlert>(
+      honeypotAlertProvider,
+      (_, next) => _onPulse(next),
+    );
+    final index = shellIndexFor(widget.location);
+    final unseen = ref.watch(honeypotAlertProvider.select((a) => a.unseen));
+    final content = MaxWidthBox(
+      maxWidth: kContentMaxWidth,
+      child: widget.child,
+    );
 
     if (useNavigationRail(context)) {
       return Scaffold(
         body: Row(
           children: [
-            VsSidebar(key: const Key('shell-rail'), selectedIndex: index),
+            VsSidebar(
+              key: const Key('shell-rail'),
+              selectedIndex: index,
+              honeypotBadge: unseen,
+            ),
             const VerticalDivider(width: 1),
             Expanded(child: content),
           ],
@@ -113,13 +178,23 @@ class AppShell extends StatelessWidget {
       bottomNavigationBar: NavigationBar(
         key: const Key('shell-bar'),
         selectedIndex: index,
+        // Seven labels do not fit across a phone; the icons keep tooltips.
+        labelBehavior: isCompact(context)
+            ? NavigationDestinationLabelBehavior.alwaysHide
+            : null,
         onDestinationSelected: (i) => context.go(kShellDestinations[i].path),
         destinations: [
-          for (final d in kShellDestinations)
+          for (var i = 0; i < kShellDestinations.length; i++)
             NavigationDestination(
-              icon: Icon(d.icon),
-              selectedIcon: Icon(d.selectedIcon),
-              label: d.label,
+              icon: _maybeBadge(
+                kShellDestinations[i].path == '/honeypot' ? unseen : 0,
+                Icon(kShellDestinations[i].icon),
+              ),
+              selectedIcon: _maybeBadge(
+                kShellDestinations[i].path == '/honeypot' ? unseen : 0,
+                Icon(kShellDestinations[i].selectedIcon),
+              ),
+              label: kShellDestinations[i].label,
             ),
         ],
       ),
@@ -127,13 +202,25 @@ class AppShell extends StatelessWidget {
   }
 }
 
+/// Wrap [child] in a count badge when [count] > 0, otherwise return it as is.
+Widget _maybeBadge(int count, Widget child) => count > 0
+    ? Badge(label: Text(count > 99 ? '99+' : '$count'), child: child)
+    : child;
+
 /// The 232 px sidebar: Sonar lockup, the four destinations and up to
 /// [kMaxProjectShortcuts] project shortcuts (hidden while loading, on error
 /// and when there are no projects).
 class VsSidebar extends ConsumerWidget {
-  const VsSidebar({super.key, required this.selectedIndex});
+  const VsSidebar({
+    super.key,
+    required this.selectedIndex,
+    this.honeypotBadge = 0,
+  });
 
   final int selectedIndex;
+
+  /// Count shown on the Honeypot row; 0 hides it.
+  final int honeypotBadge;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -154,12 +241,15 @@ class VsSidebar extends ConsumerWidget {
               _SidebarRow(
                 selected: i == selectedIndex,
                 onTap: () => context.go(kShellDestinations[i].path),
-                leading: Icon(
-                  i == selectedIndex
-                      ? kShellDestinations[i].selectedIcon
-                      : kShellDestinations[i].icon,
-                  size: 22,
-                  color: i == selectedIndex ? c.tintText : c.secondaryLabel,
+                leading: _maybeBadge(
+                  kShellDestinations[i].path == '/honeypot' ? honeypotBadge : 0,
+                  Icon(
+                    i == selectedIndex
+                        ? kShellDestinations[i].selectedIcon
+                        : kShellDestinations[i].icon,
+                    size: 22,
+                    color: i == selectedIndex ? c.tintText : c.secondaryLabel,
+                  ),
                 ),
                 label: kShellDestinations[i].label,
               ),

@@ -77,6 +77,17 @@ class AttackStore:
         except (OSError, ValueError):
             return None
 
+    def previous(self, run_id: str, target: str) -> dict[str, Any] | None:
+        """The newest finished attack on the same target before [run_id] (ids sort by time)."""
+        for row in self.list():
+            if (
+                row.get("id", "") < run_id
+                and row.get("target") == target
+                and row.get("status") == "done"
+            ):
+                return self.get(row["id"])
+        return None
+
     def list(self) -> list[dict[str, Any]]:
         out: dict[str, dict[str, Any]] = {}
         if self.dir.exists():

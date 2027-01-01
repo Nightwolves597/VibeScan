@@ -23,12 +23,15 @@ try {
   Pop-Location
 }
 
+$Python = Join-Path $Root 'backend\.venv\Scripts\python.exe'
+if (-not (Test-Path $Python)) { $Python = 'python' }
+& $Python -I (Join-Path $Root 'scripts\sort_wasm_hashes.py') (Join-Path $Frontend 'build\web')
+if ($LASTEXITCODE -ne 0) { throw "sort_wasm_hashes failed ($LASTEXITCODE)" }
+
 New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 & robocopy (Join-Path $Frontend 'build\web') $Dest /MIR /NFL /NDL /NJH /NJS /NP
 if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
 
-$Python = Join-Path $Root 'backend\.venv\Scripts\python.exe'
-if (-not (Test-Path $Python)) { $Python = 'python' }
 & $Python -I (Join-Path $Root 'scripts\check_build_stamp.py') --repo $Root --write
 if ($LASTEXITCODE -ne 0) { throw "check_build_stamp failed ($LASTEXITCODE)" }
 

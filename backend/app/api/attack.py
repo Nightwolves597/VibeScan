@@ -13,12 +13,14 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from app.api.deps import SettingsDep
+from app.config import Settings
 from app.errors import ApiError
 from app.network import local
+from app.network.attack import discover, report
 from app.network.attack.store import AttackStore
 from app.network.attack.target import TargetError, parse_target
 
@@ -59,10 +61,26 @@ def _store(settings) -> AttackStore:
 class AttackIn(BaseModel):
     url: str = Field(max_length=2048)
     confirm_own_app: bool = False
+    # Optional: a test account on the app, so the login checks run against a real sign-in.
+    test_user: str = Field(default="", max_length=200)
+    test_password: str = Field(default="", max_length=200)
+
+
+def _on_real_port(request: Request, settings: Settings) -> Settings:
+    """Settings with the port this server really listens on.
+
+    The run scripts take the first free port in 8000-8010 without telling the settings, so
+    settings.port can name somebody else's app while VibeScan itself looks like a target.
+    """
+    server = request.scope.get("server")
+    if not server or not server[1]:
+        return settings
+    return settings.model_copy(update={"port": server[1]})
 
 
 @router.get("/api/attack/targets")
-async def attack_targets(settings: SettingsDep) -> dict[str, Any]:
+async def attack_targets(request: Request, settings: SettingsDep) -> dict[str, Any]:
+    settings = _on_real_port(request, settings)
     view = await asyncio.to_thread(local.local_view, settings)
     rows: dict[int, dict[str, Any]] = {}
     for listener in view.listeners:
@@ -76,10 +94,26 @@ async def attack_targets(settings: SettingsDep) -> dict[str, Any]:
             "url": f"http://localhost:{port}",
             "own": own,
             "exposed": listener.bind == "exposed",
+            "pid": listener.pid,
         }
 
-    def rank(row: dict[str, Any]) -> tuple[int, int, int]:
+    # Ask each candidate (not our own services) whether it speaks HTTP, and what it is.
+    async def enrich(row: dict[str, Any]) -> None:
+        if row["own"]:
+            return
+        found = await discover.web_app(row["port"], row.get("pid"))
+        if found is not None:
+            row["is_web"] = True
+            row["url"] = found["url"]
+            row["title"] = found["title"]
+            row["framework"] = found["framework"]
+            row["framework_name"] = found["framework_name"]
+
+    await asyncio.gather(*(enrich(row) for row in rows.values()))
+
+    def rank(row: dict[str, Any]) -> tuple[int, int, int, int]:
         return (
+            0 if row.get("is_web") else 1,  # real web apps first
             1 if row["own"] else 0,
             COMMON_DEV_PORTS.index(row["port"])
             if row["port"] in COMMON_DEV_PORTS
@@ -88,11 +122,13 @@ async def attack_targets(settings: SettingsDep) -> dict[str, Any]:
         )
 
     items = sorted(rows.values(), key=rank)
+    for row in items:
+        row.pop("pid", None)
     return {"items": items[:30], "source": view.listeners_source}
 
 
 @router.post("/api/attack", status_code=202)
-async def start_attack(body: AttackIn, settings: SettingsDep) -> dict[str, Any]:
+async def start_attack(body: AttackIn, request: Request, settings: SettingsDep) -> dict[str, Any]:
     try:
         target = parse_target(body.url)
     except TargetError as exc:
@@ -104,7 +140,7 @@ async def start_attack(body: AttackIn, settings: SettingsDep) -> dict[str, Any]:
             "Confirm that this is your own app.",
             "Tick the box that says the app is yours. Only attack apps you own.",
         )
-    own = local.own_label(target.port, settings)
+    own = local.own_label(target.port, _on_real_port(request, settings))
     if own:
         raise ApiError(
             400,
@@ -120,7 +156,7 @@ async def start_attack(body: AttackIn, settings: SettingsDep) -> dict[str, Any]:
             f"An attack on {running.target} is still running.",
             "Wait for it to finish or stop it first.",
         )
-    run = store.start(target)
+    run = store.start(target, test_user=body.test_user.strip(), test_password=body.test_password)
     return run.summary()
 
 
@@ -131,9 +167,14 @@ async def list_attacks(settings: SettingsDep) -> dict[str, Any]:
 
 @router.get("/api/attack/{run_id}")
 async def get_attack(run_id: str, settings: SettingsDep) -> dict[str, Any]:
-    doc = _store(settings).get(run_id)
+    store = _store(settings)
+    doc = store.get(run_id)
     if doc is None:
         raise ApiError(404, "not_found", "That attack was not found.", "It may have been deleted.")
+    if doc.get("status") == "done":
+        previous = store.previous(run_id, doc["target"])
+        if previous is not None:
+            doc["compared"] = report.compare(doc, previous)
     return doc
 
 

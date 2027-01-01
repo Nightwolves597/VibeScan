@@ -1,0 +1,51 @@
+
+
+# --- Flask ---
+from flask import Response, request  # noqa: E402
+
+
+def visitor_ip():
+#if ip_direct
+    return request.remote_addr or "unknown"
+#endif
+#if ip_proxy
+    # The last address is the one your own proxy added; earlier ones can be faked.
+    return request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[-1].strip()
+#endif
+#if ip_cloudflare
+    return request.headers.get("CF-Connecting-IP", request.remote_addr or "unknown")
+#endif
+
+
+def protect(app):
+    @app.before_request
+    def honeypot():
+        ip, path = visitor_ip(), request.path
+        agent = request.headers.get("User-Agent", "")
+#if block
+        if is_blocked(ip):
+            return Response("Forbidden", 403)
+#endif
+#if login
+        if (path.rstrip("/") or "/") in LOGIN_PATHS:
+            failed = request.method == "POST"
+            username = request.form.get("username", "") if failed else None
+            trapped(ip, "login", path, agent, username)
+            return Response(LOGIN_PAGE % ("<p>Wrong username or password.</p>" if failed else ""))
+#endif
+#if files
+        if path in BAIT:
+            trapped(ip, "file", path, agent)
+            return Response(BAIT[path], mimetype="text/plain")
+#endif
+        return None
+#if form
+
+
+def caught():
+    """True when the hidden field was filled in, so a bot sent this form."""
+    if not request.form.get(FIELD):
+        return False
+    trapped(visitor_ip(), "form", request.path, request.headers.get("User-Agent", ""))
+    return True
+#endif

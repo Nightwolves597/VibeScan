@@ -1,0 +1,126 @@
+<?php
+// Honeypot traps for your website, made with VibeScan.
+//
+// Real visitors never see these traps, so anyone who touches one is a bot or an attacker.
+// Every hit is added to honeypot.log, one JSON line each. Passwords are never saved.
+
+// Must be OUTSIDE your public folder, or anyone could read the log.
+const HONEYPOT_DIR = __DIR__ . '/../honeypot-data';
+#if login
+const HONEYPOT_LOGINS = ['/administrator', '/admin-login']; // remove any you really use
+#endif
+#if files
+// Made-up contents: these passwords work nowhere.
+const HONEYPOT_BAIT = [
+    '/.env' => "APP_ENV=production\nDB_USER=app\nDB_PASSWORD=winter-Harbor-88\n",
+    '/.git/config' => "[core]\n\trepositoryformatversion = 0\n\tbare = false\n",
+    '/backup.sql' => "-- Dump\nCREATE TABLE users (id int, email text, password text);\n",
+];
+#endif
+#if block
+const HONEYPOT_BLOCK_AFTER = 3; // hits before an address is blocked
+const HONEYPOT_BLOCK_SECONDS = 3600;
+#endif
+
+function honeypot_ip(): string
+{
+    $peer = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+#if ip_direct
+    return $peer;
+#endif
+#if ip_proxy
+    // The last address is the one your own proxy added; earlier ones can be faked.
+    $all = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $peer);
+    return trim(end($all));
+#endif
+#if ip_cloudflare
+    return $_SERVER['HTTP_CF_CONNECTING_IP'] ?? $peer;
+#endif
+}
+
+function honeypot_path(): string
+{
+    return parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+}
+#if block
+
+function honeypot_counter(string $ip): string
+{
+    return HONEYPOT_DIR . '/' . hash('sha256', $ip) . '.hits';
+}
+
+function honeypot_is_blocked(string $ip): bool
+{
+    $file = honeypot_counter($ip);
+    if (!is_file($file)) {
+        return false;
+    }
+    if (filemtime($file) < time() - HONEYPOT_BLOCK_SECONDS) {
+        @unlink($file);
+        return false;
+    }
+    return filesize($file) >= HONEYPOT_BLOCK_AFTER;
+}
+#endif
+
+function honeypot_trapped(string $trap, ?string $username = null): void
+{
+    $ip = honeypot_ip();
+    $hit = ['time' => date('c'), 'ip' => $ip, 'trap' => $trap,
+        'path' => substr(honeypot_path(), 0, 300),
+        'agent' => substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 300)];
+    if ($username !== null) {
+        $hit['username'] = substr($username, 0, 100);
+    }
+    if (!is_dir(HONEYPOT_DIR)) {
+        mkdir(HONEYPOT_DIR, 0700, true);
+    }
+    $line = json_encode($hit, JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
+    file_put_contents(HONEYPOT_DIR . '/honeypot.log', $line, FILE_APPEND | LOCK_EX);
+#if block
+    $public = FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE;
+    if (filter_var($ip, FILTER_VALIDATE_IP, $public)) { // never blocks your own network or proxy
+        file_put_contents(honeypot_counter($ip), 'x', FILE_APPEND | LOCK_EX);
+    }
+#endif
+}
+#if form
+
+// True when the hidden field was filled in, so a bot sent this form.
+function honeypot_caught(): bool
+{
+    if (empty($_POST['website_url'])) {
+        return false;
+    }
+    honeypot_trapped('form');
+    return true;
+}
+#endif
+
+#if block
+if (honeypot_is_blocked(honeypot_ip())) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+#endif
+#if login
+if (in_array(rtrim(honeypot_path(), '/'), HONEYPOT_LOGINS, true)) {
+    $honeypot_failed = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
+    $honeypot_user = $_POST['username'] ?? '';
+    honeypot_trapped('login', $honeypot_failed && is_string($honeypot_user) ? $honeypot_user : null);
+    echo '<!DOCTYPE html><html><head><title>Admin login</title>',
+        '<meta name="robots" content="noindex"></head><body><h1>Admin login</h1>',
+        $honeypot_failed ? '<p>Wrong username or password.</p>' : '',
+        '<form method="post"><p>Username <input name="username"></p>',
+        '<p>Password <input name="password" type="password"></p><button>Log in</button></form>',
+        '</body></html>';
+    exit;
+}
+#endif
+#if files
+if (isset(HONEYPOT_BAIT[honeypot_path()])) {
+    honeypot_trapped('file');
+    header('Content-Type: text/plain');
+    exit(HONEYPOT_BAIT[honeypot_path()]);
+}
+#endif

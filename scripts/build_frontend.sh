@@ -17,6 +17,7 @@ ver=$(flutter --version 2>&1)
 printf '%s\n' "${ver%%$'\n'*}"
 flutter pub get
 flutter build web --release --csp --no-web-resources-cdn
+python3 -I "$ROOT/scripts/sort_wasm_hashes.py" "$FRONTEND/build/web"
 
 mkdir -p "$DEST"
 if command -v rsync >/dev/null 2>&1; then

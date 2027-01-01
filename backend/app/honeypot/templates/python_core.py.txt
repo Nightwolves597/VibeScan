@@ -1,0 +1,67 @@
+"""Honeypot traps for your website, made with VibeScan.
+
+Real visitors never see these traps, so anyone who touches one is a bot or an attacker.
+Every hit is added to honeypot.log, one JSON line each. Passwords are never saved.
+"""
+
+import ipaddress
+import json
+import time
+
+LOG_FILE = "honeypot.log"  # keep it out of your public/static folder
+#if login
+LOGIN_PATHS = {"/wp-login.php", "/administrator", "/admin-login"}  # remove any you really use
+LOGIN_PAGE = """<!DOCTYPE html><html><head><title>Admin login</title>
+<meta name="robots" content="noindex"></head><body><h1>Admin login</h1>%s
+<form method="post"><p>Username <input name="username"></p>
+<p>Password <input name="password" type="password"></p><button>Log in</button></form>
+</body></html>"""
+#endif
+#if files
+# Made-up contents: these passwords work nowhere.
+BAIT = {
+    "/.env": "APP_ENV=production\nDB_USER=app\nDB_PASSWORD=winter-Harbor-88\n",
+    "/.git/config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n",
+    "/backup.sql": "-- Dump\nCREATE TABLE users (id int, email text, password text);\n",
+}
+#endif
+#if form
+FIELD = "website_url"  # the hidden form field; people cannot see it, bots fill it in
+#endif
+#if block
+BLOCK_AFTER = 3  # hits before an address is blocked
+BLOCK_SECONDS = 3600
+_hits = {}
+_blocked = {}
+
+
+def is_blocked(ip):
+    until = _blocked.get(ip, 0)
+    if until and until < time.time():
+        del _blocked[ip]
+        return False
+    return bool(until)
+#endif
+
+
+def trapped(ip, trap, path, agent="", username=None):
+    """Write one hit to the log."""
+    hit = {"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "ip": ip, "trap": trap}
+    hit |= {"path": path[:300], "agent": agent[:300]}
+    if username is not None:
+        hit["username"] = username[:100]
+    with open(LOG_FILE, "a", encoding="utf-8") as f:
+        f.write(json.dumps(hit) + "\n")
+#if block
+    try:
+        if not ipaddress.ip_address(ip).is_global:
+            return  # your own network or proxy: blocking it could lock everyone out
+    except ValueError:
+        return
+    if len(_hits) > 10000:
+        _hits.clear()
+    _hits[ip] = _hits.get(ip, 0) + 1
+    if _hits[ip] >= BLOCK_AFTER:
+        _blocked[ip] = time.time() + BLOCK_SECONDS
+        del _hits[ip]
+#endif

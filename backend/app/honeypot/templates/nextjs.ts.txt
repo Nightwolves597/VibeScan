@@ -1,0 +1,102 @@
+// Honeypot traps for your website, made with VibeScan.
+//
+// Real visitors never see these traps, so anyone who touches one is a bot or an attacker.
+// Every hit is printed as one JSON line, so it shows in your server or hosting logs.
+// Passwords are never saved.
+import { NextResponse, type NextRequest } from "next/server";
+
+#if login
+const LOGIN_PATHS = ["/wp-login.php", "/administrator", "/admin-login"]; // remove any you really use
+const loginPage = (error: string) => `<!DOCTYPE html><html><head><title>Admin login</title>
+<meta name="robots" content="noindex"></head><body><h1>Admin login</h1>${error}
+<form method="post"><p>Username <input name="username"></p>
+<p>Password <input name="password" type="password"></p><button>Log in</button></form>
+</body></html>`;
+#endif
+#if files
+// Made-up contents: these passwords work nowhere.
+const BAIT: Record<string, string> = {
+  "/.env": "APP_ENV=production\nDB_USER=app\nDB_PASSWORD=winter-Harbor-88\n",
+  "/.git/config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n",
+  "/backup.sql": "-- Dump\nCREATE TABLE users (id int, email text, password text);\n",
+};
+#endif
+#if block
+const BLOCK_AFTER = 3; // hits before an address is blocked
+const BLOCK_MS = 60 * 60 * 1000;
+// In memory: on serverless hosting each instance keeps its own list.
+const hits = new Map<string, number>();
+const blocked = new Map<string, number>();
+// Your own network or proxy: blocking it could lock everyone out.
+const PRIVATE =
+  /^(::ffff:)?(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)|^::1$|^f[cd]|^fe80|^unknown$/i;
+#endif
+
+export function visitorIp(request: Request): string {
+#if ip_cloudflare
+  return request.headers.get("cf-connecting-ip") ?? "unknown";
+#else
+  // The last address is the one your host added; earlier ones can be faked.
+  return request.headers.get("x-forwarded-for")?.split(",").pop()?.trim() || "unknown";
+#endif
+}
+
+export function trapped(request: Request, trap: string, username?: string) {
+  const ip = visitorIp(request);
+  console.log(
+    JSON.stringify({
+      honeypot: trap,
+      time: new Date().toISOString(),
+      ip,
+      path: new URL(request.url).pathname.slice(0, 300),
+      agent: (request.headers.get("user-agent") ?? "").slice(0, 300),
+      username: username?.slice(0, 100),
+    }),
+  );
+#if block
+  if (PRIVATE.test(ip)) return;
+  if (hits.size > 10000) hits.clear();
+  hits.set(ip, (hits.get(ip) ?? 0) + 1);
+  if ((hits.get(ip) ?? 0) >= BLOCK_AFTER) {
+    blocked.set(ip, Date.now() + BLOCK_MS);
+    hits.delete(ip);
+  }
+#endif
+}
+
+export async function honeypot(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+#if block
+  if ((blocked.get(visitorIp(request)) ?? 0) > Date.now()) {
+    return new NextResponse("Forbidden", { status: 403 });
+  }
+#endif
+#if login
+  if (LOGIN_PATHS.includes(path.replace(/\/$/, ""))) {
+    let error = "";
+    let username: string | undefined;
+    if (request.method === "POST") {
+      username = new URLSearchParams((await request.text()).slice(0, 8192)).get("username") ?? "";
+      error = "<p>Wrong username or password.</p>";
+    }
+    trapped(request, "login", username);
+    return new NextResponse(loginPage(error), { headers: { "content-type": "text/html" } });
+  }
+#endif
+#if files
+  if (Object.hasOwn(BAIT, path)) {
+    trapped(request, "file");
+    return new NextResponse(BAIT[path], { headers: { "content-type": "text/plain" } });
+  }
+#endif
+  return NextResponse.next();
+}
+#if form
+
+// True when the hidden field was filled in, so a bot sent this form.
+export function caught(request: Request, form: FormData): boolean {
+  if (!form.get("website_url")) return false;
+  trapped(request, "form");
+  return true;
+}
+#endif
