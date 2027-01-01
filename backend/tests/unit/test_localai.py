@@ -190,10 +190,12 @@ def test_nothing_installed(quiet, tmp_path):
 
 
 def test_walk_stops_at_its_limit(tmp_path):
+    folder = tmp_path / "files"  # other fixtures put folders in tmp_path, which count as entries
+    folder.mkdir()
     for i in range(20):
-        (tmp_path / f"{i}.txt").touch()
+        (folder / f"{i}.txt").touch()
     walk = localai.Walk(max_entries=5)
-    assert len(list(walk.files(tmp_path))) == 5
+    assert len(list(walk.files(folder))) == 5
     assert walk.stopped
 
 
