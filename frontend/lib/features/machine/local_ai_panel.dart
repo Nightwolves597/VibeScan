@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/api_client.dart';
 import '../../core/providers.dart';
 import '../../core/theme/vs_colors.dart';
 import '../../core/theme/vs_panel.dart';
@@ -17,7 +18,19 @@ String modelSize(int bytes) => bytes >= 1e9
 /// "Local AI on this PC": every AI app, server and model that was here already.
 /// It loads by itself, so a slow disk never holds up the rest of the page.
 class LocalAiPanel extends ConsumerStatefulWidget {
-  const LocalAiPanel({super.key});
+  const LocalAiPanel({
+    super.key,
+    required this.activeModel,
+    required this.activeServer,
+    required this.busy,
+    required this.onUse,
+  });
+
+  /// What VibeScan uses now; a null server is its own Ollama.
+  final String? activeModel;
+  final String? activeServer;
+  final bool busy;
+  final void Function(String model, String? server) onUse;
 
   @override
   ConsumerState<LocalAiPanel> createState() => _LocalAiPanelState();
@@ -28,11 +41,118 @@ class _LocalAiPanelState extends ConsumerState<LocalAiPanel> {
   bool _loading = true;
   bool _failed = false;
   final Set<String> _open = {};
+  final _address = TextEditingController();
+  Map<String, Object?>? _other;
+  String? _otherError;
+  bool _checking = false;
 
   @override
   void initState() {
     super.initState();
     _search();
+  }
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    final address = _address.text.trim();
+    if (_checking || address.isEmpty) return;
+    setState(() => _checking = true);
+    Map<String, Object?>? found;
+    String? error;
+    try {
+      found = await ref.read(apiClientProvider).checkAiServer(address);
+      if (asMaps(found['models']).isEmpty) {
+        error = 'It answered, but it has no model loaded. Load one, then try again.';
+      }
+    } on ApiException catch (e) {
+      error = [e.message, e.hint].join(' ');
+    } catch (_) {
+      error = 'The check did not finish. Try again.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _other = found;
+      _otherError = error;
+      _checking = false;
+    });
+  }
+
+  Widget _useControl(String model, String? server) {
+    final c = VsColors.of(context);
+    if (model == widget.activeModel && server == widget.activeServer) {
+      return PcBadge(
+        text: 'In use',
+        color: c.fixText,
+        background: c.fixBackground,
+      );
+    }
+    return OutlinedButton(
+      key: Key('use-${server ?? 'ollama'}-$model'),
+      onPressed: widget.busy ? null : () => widget.onUse(model, server),
+      child: Text('Use', semanticsLabel: 'Use $model'),
+    );
+  }
+
+  List<Widget> _otherServer(VsColors c) {
+    final server = str(_other?['server']);
+    return [
+      Divider(height: 1, color: c.separator),
+      const SizedBox(height: 12),
+      Text(
+        'Use another local AI',
+        style: VsText.body.copyWith(
+          color: c.label,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        'Any app on this PC with an OpenAI-style local server works. Type the address it shows.',
+        style: VsText.secondary.copyWith(color: c.secondaryLabel),
+      ),
+      const SizedBox(height: 8),
+      Row(
+        children: [
+          Expanded(
+            child: TextField(
+              key: const Key('ai-address'),
+              controller: _address,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                hintText: 'http://127.0.0.1:1234',
+              ),
+              onSubmitted: (_) => _check(),
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(
+            key: const Key('ai-address-check'),
+            onPressed: _checking ? null : _check,
+            child: Text(_checking ? 'Checking...' : 'Check'),
+          ),
+        ],
+      ),
+      if (_otherError != null) ...[
+        const SizedBox(height: 8),
+        Text(
+          _otherError!,
+          style: VsText.secondary.copyWith(color: c.criticalText),
+        ),
+      ] else if (_other != null) ...[
+        const SizedBox(height: 8),
+        Text(
+          '${str(_other!['name'])} at $server. VibeScan will send it your code.',
+          style: VsText.secondary.copyWith(color: c.secondaryLabel),
+        ),
+        for (final m in asMaps(_other!['models']))
+          _ModelRow(model: m, trailing: _useControl(str(m['name']), server)),
+      ],
+    ];
   }
 
   Future<void> _search({bool refresh = false}) async {
@@ -84,7 +204,7 @@ class _LocalAiPanelState extends ConsumerState<LocalAiPanel> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Ollama, LM Studio, Jan, GPT4All and others, plus models you already downloaded.',
+            'VibeScan can use any AI that runs on this PC. Pick a model to explain your findings.',
             style: secondary,
           ),
           const SizedBox(height: 12),
@@ -107,6 +227,10 @@ class _LocalAiPanelState extends ConsumerState<LocalAiPanel> {
               Divider(height: 1, color: c.separator),
               _Item(
                 item: item,
+                useControl: (model) => _useControl(
+                  model,
+                  item['server'] is String ? str(item['server']) : null,
+                ),
                 open: _open.contains(str(item['id'])),
                 onToggle: () => setState(() {
                   final id = str(item['id']);
@@ -121,6 +245,45 @@ class _LocalAiPanelState extends ConsumerState<LocalAiPanel> {
               style: VsText.caption.copyWith(color: c.secondaryLabel),
             ),
           ],
+          if (!_loading) ..._otherServer(c),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModelRow extends StatelessWidget {
+  const _ModelRow({required this.model, this.trailing});
+
+  final Map<String, Object?> model;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = VsColors.of(context);
+    final size = intOf(model['size_bytes']);
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: trailing == null ? 2 : 4),
+      child: Row(
+        children: [
+          Icon(Icons.view_in_ar_outlined, size: 14, color: c.secondaryLabel),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              str(model['name']),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: VsText.caption.copyWith(color: c.label),
+            ),
+          ),
+          if (size > 0) ...[
+            const SizedBox(width: 8),
+            Text(
+              modelSize(size),
+              style: VsText.caption.copyWith(color: c.secondaryLabel),
+            ),
+          ],
+          if (trailing != null) ...[const SizedBox(width: 12), trailing!],
         ],
       ),
     );
@@ -128,9 +291,15 @@ class _LocalAiPanelState extends ConsumerState<LocalAiPanel> {
 }
 
 class _Item extends StatelessWidget {
-  const _Item({required this.item, required this.open, required this.onToggle});
+  const _Item({
+    required this.item,
+    required this.open,
+    required this.onToggle,
+    required this.useControl,
+  });
 
   final Map<String, Object?> item;
+  final Widget Function(String model) useControl;
   final bool open;
   final VoidCallback onToggle;
 
@@ -206,30 +375,9 @@ class _Item extends StatelessWidget {
           ],
           if (shown.isNotEmpty) const SizedBox(height: 6),
           for (final m in shown)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.view_in_ar_outlined,
-                    size: 14,
-                    color: c.secondaryLabel,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      str(m['name']),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: VsText.caption.copyWith(color: c.label),
-                    ),
-                  ),
-                  if (intOf(m['size_bytes']) > 0) ...[
-                    const SizedBox(width: 8),
-                    Text(modelSize(intOf(m['size_bytes'])), style: caption),
-                  ],
-                ],
-              ),
+            _ModelRow(
+              model: m,
+              trailing: m['usable'] == true ? useControl(str(m['name'])) : null,
             ),
           if (models.length > _kModelsShown)
             TextButton(

@@ -209,4 +209,74 @@ void main() {
     await tester.pumpAndSettle();
     expect(locationOf(router), '/');
   });
+
+  testWidgets('another AI can be picked and then heads the page', (
+    tester,
+  ) async {
+    const server = 'http://127.0.0.1:1234';
+    Map<String, Object?>? patch;
+    var reason = null as String?;
+    final api = apiWith(
+      MockClient((req) async {
+        Object doc = <String, Object?>{};
+        if (req.url.path == '/api/system/specs') {
+          final specs = specsJson();
+          if (patch != null) {
+            (specs['ai']! as Map<String, Object?>).addAll({
+              'server': server,
+              'server_name': 'LM Studio',
+              'active_model': 'dolphin-uncensored',
+              'ready': reason == null,
+              'reason': reason,
+            });
+          }
+          doc = specs;
+        } else if (req.url.path == '/api/system/local-ai') {
+          doc = {
+            'complete': true,
+            'items': [
+              {
+                'id': 'lmstudio',
+                'name': 'LM Studio',
+                'running': true,
+                'use': 'ready',
+                'server': server,
+                'model_count': 1,
+                'models': [
+                  {'name': 'dolphin-uncensored', 'usable': true},
+                ],
+              },
+            ],
+          };
+        } else if (req.method == 'PATCH') {
+          patch = jsonDecode(req.body) as Map<String, Object?>;
+        }
+        return http.Response(
+          jsonEncode(doc),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    await pumpHost(
+      tester,
+      const MyPcPage(),
+      overrides: [apiClientProvider.overrideWithValue(api)],
+      height: 3000,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('recommendation')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('use-$server-dolphin-uncensored')));
+    await tester.pumpAndSettle();
+    expect(patch, {'ai_server': server, 'model_tag': 'dolphin-uncensored'});
+    expect(find.byKey(const Key('recommendation')), findsNothing);
+    expect(find.text('dolphin-uncensored in LM Studio'), findsOneWidget);
+    expect(find.text('VibeScan now uses dolphin-uncensored.'), findsOneWidget);
+
+    reason = 'server_unreachable';
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(find.text('Not answering'), findsOneWidget);
+    expect(find.textContaining('start its local server'), findsOneWidget);
+  });
 }

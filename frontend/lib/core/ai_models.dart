@@ -336,7 +336,7 @@ class AiCalibration {
   }
 }
 
-/// One allow-listed model in `GET /api/ai/status`.
+/// One model in `GET /api/ai/status`.
 @immutable
 class AiModelOption {
   const AiModelOption({

@@ -21,7 +21,8 @@ import '../cleanup/delete_actions.dart';
 import '../network/network_providers.dart';
 import '../network/network_settings_card.dart';
 
-/// Mirror of `capabilities.ALLOWED_MODELS` on the backend.
+/// VibeScan's own two models; mirror of `capabilities.ALLOWED_MODELS`. Any other
+/// local model works too.
 const List<String> kAllowedModels = <String>[
   'qwen2.5-coder:7b',
   'qwen2.5-coder:1.5b',
@@ -44,7 +45,7 @@ const int kMaxBudgetMin = 120;
 const int kMinRetentionHours = 1;
 const int kMaxRetentionHours = 720;
 
-/// The model menu: one entry per allow-listed model of `/api/ai/status`, in
+/// The model menu: one entry per model of `/api/ai/status`, in
 /// order. A model that is not installed is listed but cannot be chosen.
 List<DropdownMenuEntry<String>> modelMenuEntries(AiStatus? status) {
   if (status == null) return const <DropdownMenuEntry<String>>[];
@@ -78,7 +79,8 @@ String capabilityHint(String tool, Health h) {
           : 'Stop VibeScan, delete data/vibescan.db (it is only a cache) and '
                 'start it again.';
     case 'ollama':
-      if (!h.ollama.reachable) {
+      final reason = h.ollama.ai.aiReason ?? '';
+      if (!h.ollama.reachable && !reason.startsWith('server_')) {
         return 'Start Ollama (run.cmd / run.sh starts it for you) and reload '
             'this page. AI explanations are optional; scans work without '
             'them.';
@@ -91,9 +93,7 @@ String capabilityHint(String tool, Health h) {
         if (why.isNotEmpty) return why;
       }
       final model =
-          h.ollama.model ??
-          'no allow-listed model installed - run setup again to pull '
-              'qwen2.5-coder';
+          h.ollama.model ?? 'none installed - pick or download one in My PC';
       final tokS = h.ollama.tokS;
       final speed = tokS == null ? '' : ' · ${tokS.toStringAsFixed(1)} tok/s';
       final cpu = h.ollama.cpuOnly ? ' · CPU only' : '';
@@ -506,7 +506,7 @@ class SettingsPage extends ConsumerWidget {
                 ),
                 CapabilityCard(
                   id: 'ollama',
-                  title: 'Ollama (AI)',
+                  title: 'Local AI',
                   available: h.ollama.reachable,
                   version: h.ollama.version,
                   versionOk: h.ollama.ai.versionOk,
@@ -864,9 +864,8 @@ class _SettingsFormState extends ConsumerState<SettingsForm> {
                     ? 'No installed model'
                     : 'Choose a model',
                 helperText: options.isEmpty
-                    ? 'Start Ollama and install an allow-listed model (setup '
-                          'pulls qwen2.5-coder) to choose one.'
-                    : 'Only installed, allow-listed models are offered.',
+                    ? 'Start your AI app, or download a model in My PC.'
+                    : 'Use an AI from another app in My PC.',
                 onSelected: (v) {
                   if (v != null) _patch(<String, Object?>{'model_tag': v});
                 },

@@ -44,10 +44,21 @@ String aiReasonCopy(String? code, {String? version, int notReached = 0}) {
       return 'Ollama $v is too old for AI explanations (needs 0.40.4 or '
           'newer). Run setup again to update it.';
     case 'model_missing':
-      return 'No AI model is installed. Run setup again to download it.';
+      return 'No AI model is installed. Pick or download one in My PC.';
     case 'model_not_allowed':
-      return 'The installed model is not one VibeScan allows. Run setup '
-          'again.';
+      return 'This model runs in the cloud, so VibeScan will not send it your '
+          'code. Pick a local one in My PC.';
+    case 'model_not_chat':
+      return 'This model cannot write answers. Pick another one in My PC.';
+    case 'server_unreachable':
+      return 'The AI app you picked is not answering. Open it and start its '
+          'local server, or pick another AI in My PC.';
+    case 'server_needs_key':
+      return 'The AI app you picked asks for an API key. Turn the key off in '
+          'its server settings.';
+    case 'server_no_model':
+      return 'The AI app you picked does not have that model any more. Pick '
+          'one in My PC.';
     case 'low_memory':
       return 'Not enough free memory for the AI model. Close other apps, '
           'then press Re-run AI.';

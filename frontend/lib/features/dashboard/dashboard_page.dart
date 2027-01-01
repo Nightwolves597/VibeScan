@@ -118,6 +118,10 @@ const Set<String> _kBannerAiReasons = <String>{
   'ollama_outdated',
   'model_missing',
   'model_not_allowed',
+  'model_not_chat',
+  'server_unreachable',
+  'server_needs_key',
+  'server_no_model',
 };
 
 /// One warning line per unavailable capability (spec section 4/13 wording).
