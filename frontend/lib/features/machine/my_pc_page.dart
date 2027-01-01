@@ -13,7 +13,9 @@ import '../../core/theme/vs_panel.dart';
 import '../../core/theme/vs_shapes.dart';
 import '../../core/theme/vs_text.dart';
 import '../../core/widgets.dart';
+import 'local_ai_panel.dart';
 import 'machine_api.dart';
+import 'pc_badge.dart';
 import 'tile_panel.dart';
 
 const String kStartupPrefKey = 'vibescan.showSpecsAtStartup';
@@ -211,6 +213,8 @@ class _MyPcPageState extends ConsumerState<MyPcPage> {
                       ai: asMap(doc['ai']),
                     ),
                     const SizedBox(height: 16),
+                    const LocalAiPanel(),
+                    const SizedBox(height: 16),
                     _Models(
                       rec: asMap(doc['recommendation']),
                       pull: _pull,
@@ -347,7 +351,7 @@ class _Recommendation extends StatelessWidget {
                   ],
                 ),
               ),
-              _Badge(
+              PcBadge(
                 text: ready ? 'Set up' : 'Not set up yet',
                 color: ready ? c.fixText : c.amberText,
                 background: ready ? c.fixBackground : c.amberBackground,
@@ -521,7 +525,9 @@ class _SpecsGrid extends StatelessWidget {
             : 'Ollama not running',
         detail: ai['active_model'] is String
             ? '${str(ai['active_model'])} on the ${ai['force_cpu'] == true ? 'CPU' : 'GPU'}'
-            : 'No model installed yet',
+            : ai['ollama_running'] == true
+            ? 'No model installed yet'
+            : 'Start Ollama to use its models',
       ),
     ];
     return LayoutBuilder(
@@ -659,19 +665,19 @@ class _Models extends StatelessWidget {
                               ),
                             ),
                             if (m['recommended'] == true)
-                              _Badge(
+                              PcBadge(
                                 text: 'Best fit',
                                 color: c.tintText,
                                 background: c.tint.withValues(alpha: 0.12),
                               ),
                             if (m['active'] == true)
-                              _Badge(
+                              PcBadge(
                                 text: 'In use',
                                 color: c.fixText,
                                 background: c.fixBackground,
                               ),
                             if (m['installed'] == true && m['active'] != true)
-                              _Badge(
+                              PcBadge(
                                 text: 'Downloaded',
                                 color: c.secondaryLabel,
                                 background: c.separator,
@@ -776,49 +782,6 @@ class _Generic extends StatelessWidget {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-class _Badge extends StatelessWidget {
-  const _Badge({
-    required this.text,
-    required this.color,
-    required this.background,
-    this.icon,
-  });
-
-  final String text;
-  final Color color;
-  final Color background;
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(VsShapes.pillRadius),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 14, color: color),
-              const SizedBox(width: 4),
-            ],
-            Text(
-              text,
-              style: VsText.caption.copyWith(
-                color: color,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -10,7 +10,7 @@ Grab **VibeScan-Setup.exe** from the [Releases](https://github.com/Nightwolves59
 
 ## Desktop app features
 
-- **My PC**: on start it reads your CPU, RAM and GPU and tells you which local AI model your machine can run well, then downloads it for you.
+- **My PC**: on start it reads your CPU, RAM and GPU and tells you which local AI model your machine can run well, then downloads it for you. It also finds local AI you already have (Ollama, LM Studio, Jan, GPT4All, KoboldCpp, llama.cpp and others) and the models you downloaded, and says which of them VibeScan can use. AI explanations themselves run only through Ollama.
 - **Attack my app**: point it at your own app running on localhost and it runs safe, read-only probes (SQL injection, XSS, template injection, path traversal, open redirects, leaked secrets, missing headers, open CORS, APIs without login) and grades the result A to F. It only ever targets localhost.
 - **Honeypot**: set up a fake SSH, web admin, FTP, Telnet, MySQL or Redis login and see who attacks it, with which usernames and passwords. It can also slow down or block attackers, and it writes ready-to-paste trap code for your own website (Express, Next.js, Flask, FastAPI, Django, PHP) or a fake SSH login for your server.
 - **Code scan**: drop in a project zip and get findings from Semgrep, Bandit and the custom analyzers, explained by the local AI.

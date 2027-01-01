@@ -128,9 +128,7 @@ async def attack_targets(request: Request, settings: SettingsDep) -> dict[str, A
 
 
 @router.post("/api/attack", status_code=202)
-async def start_attack(
-    body: AttackIn, request: Request, settings: SettingsDep
-) -> dict[str, Any]:
+async def start_attack(body: AttackIn, request: Request, settings: SettingsDep) -> dict[str, Any]:
     try:
         target = parse_target(body.url)
     except TargetError as exc:

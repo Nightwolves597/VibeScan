@@ -1,6 +1,7 @@
 """This computer: hardware specs, the AI model that suits it, and downloading that model.
 
 GET  /api/system/specs        hardware, Ollama, installed models and the recommendation
+GET  /api/system/local-ai     every local AI app, server and model already on this computer
 POST /api/system/models/pull  start downloading one of VibeScan's models into Ollama
 GET  /api/system/models/pull  progress of that download
 """
@@ -11,10 +12,10 @@ import asyncio
 import time
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
-from app import sysinfo
+from app import localai, sysinfo
 from app.ai import models
 from app.ai.client import AiCallError, OllamaClient
 from app.api.deps import SessionFactoryDep, SettingsDep
@@ -78,6 +79,36 @@ async def system_specs(sf: SessionFactoryDep, settings: SettingsDep) -> dict[str
         "recommendation": rec,
         "pull": _pull_state(),
     }
+
+
+# --- local AI already installed -------------------------------------------------------------------
+
+LOCAL_AI_TTL_S = 60.0
+_local_ai_cache: tuple[float, dict[str, Any]] | None = None
+_local_ai_lock = asyncio.Lock()
+
+
+@router.get("/api/system/local-ai")
+async def local_ai(
+    request: Request, settings: SettingsDep, refresh: bool = False
+) -> dict[str, Any]:
+    """Search this computer for local AI. Remembered for a minute unless [refresh]."""
+    global _local_ai_cache
+    asked = time.monotonic()
+    async with _local_ai_lock:  # two open tabs share one search
+        if _local_ai_cache is not None:
+            age = time.monotonic() - _local_ai_cache[0]
+            if _local_ai_cache[0] >= asked or (not refresh and age < LOCAL_AI_TTL_S):
+                return _local_ai_cache[1]
+        # Never knock on our own doors: a honeypot would report VibeScan as an attacker.
+        own = {settings.port, (request.scope.get("server") or ("", 0))[1]}
+        pots = getattr(request.app.state, "honeypots", None)
+        own |= {pot.config["port"] for pot in pots.items.values()} if pots else set()
+        result = await localai.scan(
+            settings.ollama_url, localai.Places.here(settings.data_dir), own
+        )
+        _local_ai_cache = (time.monotonic(), result)
+        return result
 
 
 # --- model download -----------------------------------------------------------------------------

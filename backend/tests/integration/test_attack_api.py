@@ -248,6 +248,30 @@ def test_specs_endpoint(client, monkeypatch):
     assert client.post("/api/system/models/pull", json={"model": "llama3:70b"}).status_code == 400
 
 
+def test_local_ai_endpoint_caches_and_skips_honeypots(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from app import localai
+    from app.api import machine
+
+    monkeypatch.setattr(machine, "_local_ai_cache", None)
+    calls = []
+
+    async def fake(url, places, skip):
+        calls.append(set(skip))
+        return {"items": [], "complete": True}
+
+    monkeypatch.setattr(localai, "scan", fake)
+    items = client.app.state.honeypots.items
+    items["a"] = SimpleNamespace(config={"port": 8080})
+    assert client.get("/api/system/local-ai").json() == {"items": [], "complete": True}
+    client.get("/api/system/local-ai")
+    assert len(calls) == 1 and 8080 in calls[0]  # a honeypot must not record VibeScan itself
+    client.get("/api/system/local-ai?refresh=true")
+    assert len(calls) == 2
+    del items["a"]
+
+
 def _weak_login_app():
     """An app whose login is broken every way: SQL bypass, a default password, no rate limit."""
     from fastapi import FastAPI
