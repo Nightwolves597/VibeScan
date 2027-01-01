@@ -105,7 +105,9 @@ def render_prompt(nonce: str) -> tuple[str, str]:
     return system, user.rstrip("\n")
 
 
-def build_request(model: str, *, num_thread: int, nonce: str, num_predict: int = NUM_PREDICT) -> dict:
+def build_request(
+    model: str, *, num_thread: int, nonce: str, num_predict: int = NUM_PREDICT
+) -> dict:
     system, user = render_prompt(nonce)
     return {
         "model": model,
