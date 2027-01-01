@@ -33,38 +33,41 @@ MockClient potWith(int Function() events) {
 }
 
 void main() {
-  test('first poll primes without alerting; a new hit badges and pulses', () async {
-    var events = 0;
-    final container = ProviderContainer(
-      overrides: [
-        apiClientProvider.overrideWithValue(apiWith(potWith(() => events))),
-        honeypotWatchIntervalProvider.overrideWithValue(
-          const Duration(milliseconds: 15),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    final sub = container.listen(honeypotAlertProvider, (_, _) {});
-    addTearDown(sub.close);
+  test(
+    'first poll primes without alerting; a new hit badges and pulses',
+    () async {
+      var events = 0;
+      final container = ProviderContainer(
+        overrides: [
+          apiClientProvider.overrideWithValue(apiWith(potWith(() => events))),
+          honeypotWatchIntervalProvider.overrideWithValue(
+            const Duration(milliseconds: 15),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final sub = container.listen(honeypotAlertProvider, (_, _) {});
+      addTearDown(sub.close);
 
-    // Priming: the log already has 0 events, so no alert fires.
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect(container.read(honeypotAlertProvider).unseen, 0);
-    expect(container.read(honeypotAlertProvider).running, 1);
-    expect(container.read(honeypotAlertProvider).pulse, 0);
+      // Priming: the log already has 0 events, so no alert fires.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(container.read(honeypotAlertProvider).unseen, 0);
+      expect(container.read(honeypotAlertProvider).running, 1);
+      expect(container.read(honeypotAlertProvider).pulse, 0);
 
-    // An attack lands.
-    events = 3;
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    final after = container.read(honeypotAlertProvider);
-    expect(after.unseen, 3);
-    expect(after.pulse, greaterThan(0));
-    expect(after.title, contains('Fake SSH'));
+      // An attack lands.
+      events = 3;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final after = container.read(honeypotAlertProvider);
+      expect(after.unseen, 3);
+      expect(after.pulse, greaterThan(0));
+      expect(after.title, contains('Fake SSH'));
 
-    // Opening the Honeypot tab clears the badge.
-    container.read(honeypotAlertProvider.notifier).acknowledge();
-    expect(container.read(honeypotAlertProvider).unseen, 0);
-  });
+      // Opening the Honeypot tab clears the badge.
+      container.read(honeypotAlertProvider.notifier).acknowledge();
+      expect(container.read(honeypotAlertProvider).unseen, 0);
+    },
+  );
 
   test('a zero interval keeps the watcher idle (no API call)', () async {
     var called = false;

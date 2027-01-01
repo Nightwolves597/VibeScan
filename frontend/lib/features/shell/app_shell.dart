@@ -147,12 +147,16 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<HoneypotAlert>(honeypotAlertProvider, (_, next) => _onPulse(next));
-    final index = shellIndexFor(widget.location);
-    final unseen = ref.watch(
-      honeypotAlertProvider.select((a) => a.unseen),
+    ref.listen<HoneypotAlert>(
+      honeypotAlertProvider,
+      (_, next) => _onPulse(next),
     );
-    final content = MaxWidthBox(maxWidth: kContentMaxWidth, child: widget.child);
+    final index = shellIndexFor(widget.location);
+    final unseen = ref.watch(honeypotAlertProvider.select((a) => a.unseen));
+    final content = MaxWidthBox(
+      maxWidth: kContentMaxWidth,
+      child: widget.child,
+    );
 
     if (useNavigationRail(context)) {
       return Scaffold(
@@ -238,9 +242,7 @@ class VsSidebar extends ConsumerWidget {
                 selected: i == selectedIndex,
                 onTap: () => context.go(kShellDestinations[i].path),
                 leading: _maybeBadge(
-                  kShellDestinations[i].path == '/honeypot'
-                      ? honeypotBadge
-                      : 0,
+                  kShellDestinations[i].path == '/honeypot' ? honeypotBadge : 0,
                   Icon(
                     i == selectedIndex
                         ? kShellDestinations[i].selectedIcon

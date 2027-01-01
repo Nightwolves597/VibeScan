@@ -88,7 +88,8 @@ class SonarPainter extends CustomPainter {
     final origin = Offset((size.width - side) / 2, (size.height - side) / 2);
     Offset at(Offset p) => origin + p * k;
     // Inner glyph (</>) scales around the shield centre; the loader pulses it.
-    Offset inner(Offset p) => at(const Offset(32, 32) + (p - const Offset(32, 32)) * dotScale);
+    Offset inner(Offset p) =>
+        at(const Offset(32, 32) + (p - const Offset(32, 32)) * dotScale);
 
     Path poly(List<Offset> pts, Offset Function(Offset) map) {
       final path = Path()..moveTo(map(pts.first).dx, map(pts.first).dy);
@@ -99,22 +100,50 @@ class SonarPainter extends CustomPainter {
     }
 
     // Part 0: the code brackets, part 1: the slash, part 2: the shield outline.
-    final brackets = poly(const [Offset(25, 24), Offset(18, 32), Offset(25, 40)], inner)
-      ..addPath(poly(const [Offset(39, 24), Offset(46, 32), Offset(39, 40)], inner), Offset.zero);
+    final brackets =
+        poly(const [Offset(25, 24), Offset(18, 32), Offset(25, 40)], inner)
+          ..addPath(
+            poly(const [Offset(39, 24), Offset(46, 32), Offset(39, 40)], inner),
+            Offset.zero,
+          );
     final slash = poly(const [Offset(35, 21), Offset(29, 43)], inner);
     final s0 = at(const Offset(32, 6));
     final shield = Path()
       ..moveTo(s0.dx, s0.dy)
-      ..cubicTo(at(const Offset(40, 10)).dx, at(const Offset(40, 10)).dy, at(const Offset(46, 11)).dx,
-          at(const Offset(46, 11)).dy, at(const Offset(53, 11)).dx, at(const Offset(53, 11)).dy)
+      ..cubicTo(
+        at(const Offset(40, 10)).dx,
+        at(const Offset(40, 10)).dy,
+        at(const Offset(46, 11)).dx,
+        at(const Offset(46, 11)).dy,
+        at(const Offset(53, 11)).dx,
+        at(const Offset(53, 11)).dy,
+      )
       ..lineTo(at(const Offset(53, 30)).dx, at(const Offset(53, 30)).dy)
-      ..cubicTo(at(const Offset(53, 44)).dx, at(const Offset(53, 44)).dy, at(const Offset(44, 53)).dx,
-          at(const Offset(44, 53)).dy, at(const Offset(32, 58)).dx, at(const Offset(32, 58)).dy)
-      ..cubicTo(at(const Offset(20, 53)).dx, at(const Offset(20, 53)).dy, at(const Offset(11, 44)).dx,
-          at(const Offset(11, 44)).dy, at(const Offset(11, 30)).dx, at(const Offset(11, 30)).dy)
+      ..cubicTo(
+        at(const Offset(53, 44)).dx,
+        at(const Offset(53, 44)).dy,
+        at(const Offset(44, 53)).dx,
+        at(const Offset(44, 53)).dy,
+        at(const Offset(32, 58)).dx,
+        at(const Offset(32, 58)).dy,
+      )
+      ..cubicTo(
+        at(const Offset(20, 53)).dx,
+        at(const Offset(20, 53)).dy,
+        at(const Offset(11, 44)).dx,
+        at(const Offset(11, 44)).dy,
+        at(const Offset(11, 30)).dx,
+        at(const Offset(11, 30)).dy,
+      )
       ..lineTo(at(const Offset(11, 11)).dx, at(const Offset(11, 11)).dy)
-      ..cubicTo(at(const Offset(18, 11)).dx, at(const Offset(18, 11)).dy, at(const Offset(24, 10)).dx,
-          at(const Offset(24, 10)).dy, s0.dx, s0.dy)
+      ..cubicTo(
+        at(const Offset(18, 11)).dx,
+        at(const Offset(18, 11)).dy,
+        at(const Offset(24, 10)).dx,
+        at(const Offset(24, 10)).dy,
+        s0.dx,
+        s0.dy,
+      )
       ..close();
     final parts = <Path>[brackets, slash, shield];
     final colors = <Color>[tone.near, tone.far, tone.near];
@@ -142,7 +171,10 @@ class SonarPainter extends CustomPainter {
         var left = total * f;
         for (final m in metrics) {
           if (left <= 0) break;
-          canvas.drawPath(m.extractPath(0, left.clamp(0, m.length).toDouble()), stroke);
+          canvas.drawPath(
+            m.extractPath(0, left.clamp(0, m.length).toDouble()),
+            stroke,
+          );
           left -= m.length;
         }
       }

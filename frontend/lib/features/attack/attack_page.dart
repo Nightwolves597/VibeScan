@@ -220,14 +220,18 @@ class _AttackPageState extends ConsumerState<AttackPage> {
                               for (final t in others.take(10))
                                 ActionChip(
                                   key: Key('target-${intOf(t['port'])}'),
-                                  avatar: const Icon(Icons.lan_outlined, size: 16),
+                                  avatar: const Icon(
+                                    Icons.lan_outlined,
+                                    size: 16,
+                                  ),
                                   label: Text(
                                     ':${intOf(t['port'])}'
                                     '${t['process'] is String ? '  ${str(t['process'])}' : ''}',
                                   ),
                                   onPressed: _starting
                                       ? null
-                                      : () => _start(str(t['url']), owned: true),
+                                      : () =>
+                                            _start(str(t['url']), owned: true),
                                 ),
                             ],
                           ),
@@ -530,8 +534,7 @@ class _ManualAddress extends StatelessWidget {
               hintText: 'http://localhost:3000',
               prefixIcon: Icon(Icons.link),
               border: OutlineInputBorder(),
-              helperText:
-                  "Only localhost / 127.0.0.1 addresses. VibeScan won't attack other servers.",
+              helperText: "Only localhost / 127.0.0.1 addresses. VibeScan won't attack other servers.",
             ),
           ),
           CheckboxListTile(
